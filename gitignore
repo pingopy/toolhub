@@ -1,0 +1,32 @@
+# Ambiente virtual Python
+venv/
+env/
+.venv/
+
+# Cache Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Arquivos sensiveis - cookies de sessao do YouTube
+cookies.txt
+*.cookies.txt
+
+# Arquivos temporarios do app (uploads/downloads processados)
+uploads/*
+downloads/*
+!uploads/.gitkeep
+!downloads/.gitkeep
+
+# Variaveis de ambiente
+.env
+
+# Arquivos do sistema
+.DS_Store
+Thumbs.db
+
+# VSCode
+.vscode/
+
+# Notas pessoais / documentacao interna (nao versionar)
+ROADMAP.md

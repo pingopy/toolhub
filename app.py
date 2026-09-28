@@ -98,6 +98,7 @@ def youtube_download():
             "outtmpl": out_template,
             "quiet": True,
             "noplaylist": True,
+            "cookiefile": "cookies.txt",
         }
         if fmt == "mp3":
             ydl_opts.update({
