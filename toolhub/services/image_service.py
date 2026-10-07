@@ -4,15 +4,18 @@ import uuid
 
 from toolhub.config import DOWNLOAD_DIR
 from toolhub.jobs import update_job
-from toolhub.storage import download_url_for, remove_quietly
+from toolhub.storage import clean_output_stem, download_url_for, remove_quietly
+
+_KNOWN_EXTS = {"jpg", "jpeg", "png", "webp"}
 
 
-def work_image_convert(job_id, input_path, stem, src_ext, fmt, quality, max_width, target_height=0):
+def work_image_convert(job_id, input_path, stem, src_ext, fmt, quality, max_width, target_height=0, output_name=""):
     """Converte/compacta a imagem.
 
     target_height: resolução-alvo pelo lado menor (ex.: 720 para "720p"). Funciona
     para fotos horizontais e em retrato. Só reduz, nunca amplia. 0 = não redimensiona.
     max_width: largura máxima em pixels, mantido por compatibilidade. 0 = sem limite.
+    output_name: nome final desejado, sem extensão. Vazio = usa o nome original.
     """
     from PIL import Image, ImageOps
 
@@ -21,7 +24,9 @@ def work_image_convert(job_id, input_path, stem, src_ext, fmt, quality, max_widt
     target = "jpg" if target == "jpeg" else target
     if target not in {"jpg", "png", "webp"}:
         target = "jpg"
-    output_name = f"{uuid.uuid4().hex[:8]}_{stem}.{target}"
+    stem = clean_output_stem(output_name or stem, stem, _KNOWN_EXTS)
+    final_name = f"{stem}.{target}"
+    output_name = f"{uuid.uuid4().hex[:8]}_{final_name}"
     output_path = os.path.join(DOWNLOAD_DIR, output_name)
     try:
         update_job(job_id, stage="Abrindo imagem", progress=20)
@@ -56,7 +61,7 @@ def work_image_convert(job_id, input_path, stem, src_ext, fmt, quality, max_widt
                 img.save(output_path, "PNG", optimize=True)
     finally:
         remove_quietly(input_path)
-    return {"filename": output_name, "download_url": download_url_for(output_name),
+    return {"filename": output_name, "title": final_name, "download_url": download_url_for(output_name),
             "size_before": size_before, "size_after": os.path.getsize(output_path),
             "width_before": width_before, "height_before": height_before,
             "width_after": width_after, "height_after": height_after}

@@ -14,6 +14,12 @@ export const INPUTS = [
 const VIDEO_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'wmv', 'm4v', 'mpg', 'mpeg', '3gp'];
 const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
 
+const OUTPUT_NAME_FIELD = {
+  name: 'output_name', label: 'Nome do arquivo final', type: 'text', value: '',
+  placeholder: 'Opcional — sem isso, usa o nome original', maxlength: 100,
+  hint: 'Escreva só o nome, sem a extensão. Ela é definida pelo formato.',
+};
+
 export const TOOLS = [
   {
     id: 'pdf-compress', category: 'pdf', input: 'file', icon: 'file-down',
@@ -72,6 +78,7 @@ export const TOOLS = [
         showWhen: { name: 'mode', value: 'quality' } },
       { name: 'target_height', label: 'Resolução', type: 'resolution', value: '',
         showWhen: { name: 'mode', value: 'resolution' } },
+      OUTPUT_NAME_FIELD,
     ],
   },
   {
@@ -85,6 +92,7 @@ export const TOOLS = [
         options: [['webp', 'WEBP'], ['jpg', 'JPG'], ['png', 'PNG']] },
       { name: 'quality', label: 'Qualidade', type: 'range', min: 30, max: 100, value: 85, suffix: '%',
         hint: 'Vale para JPG e WEBP.' },
+      OUTPUT_NAME_FIELD,
     ],
   },
 ];
