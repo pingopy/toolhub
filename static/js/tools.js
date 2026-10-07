@@ -18,6 +18,7 @@ const OUTPUT_NAME_FIELD = {
   name: 'output_name', label: 'Nome do arquivo final', type: 'text', value: '',
   placeholder: 'Opcional — sem isso, usa o nome original', maxlength: 100,
   hint: 'Escreva só o nome, sem a extensão. Ela é definida pelo formato.',
+  needsFile: true, followFileName: true,
 };
 
 export const TOOLS = [

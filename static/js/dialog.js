@@ -48,11 +48,12 @@ function buildToolUI(tool) {
   session.onFilesChanged = async () => {
     session.meta = null;
     const file = session.files[0];
+    session.refreshers.forEach((fn) => fn());
     if (tool.probe === 'image' && file) {
       const meta = await readImageSize(file).catch(() => null);
       if (session.files[0] === file) session.meta = meta;
+      session.refreshers.forEach((fn) => fn());
     }
-    session.refreshers.forEach((fn) => fn());
     session.rerender();
   };
 
@@ -65,15 +66,18 @@ function buildToolUI(tool) {
     const node = buildField(f, session);
     if (!node) continue;
     form.append(node);
-    if (f.showWhen) conditional.push({ node, rule: f.showWhen });
+    if (f.showWhen || f.needsFile) conditional.push({ node, rule: f.showWhen, needsFile: f.needsFile });
   }
   const refreshConditional = () => {
-    for (const { node, rule } of conditional) {
-      const show = session.values[rule.name] === rule.value;
+    for (const { node, rule, needsFile } of conditional) {
+      const byRule = !rule || session.values[rule.name] === rule.value;
+      const byFile = !needsFile || session.files.length > 0;
+      const show = byRule && byFile;
       node.hidden = !show;
       node.style.display = show ? '' : 'none';
     }
   };
+  session.refreshers.push(refreshConditional);
   form.addEventListener('change', refreshConditional);
   refreshConditional();
 
@@ -183,7 +187,14 @@ function buildField(f, session) {
     control = el('input', { id, type: 'range', name: f.name, min: f.min, max: f.max, value: f.value });
   } else {
     control = el('input', { id, type: f.type, name: f.name, placeholder: f.placeholder, min: f.min, max: f.max, value: f.value, autocomplete: 'off', inputmode: f.type === 'number' ? 'numeric' : false });
+    if (f.maxlength) control.maxLength = f.maxlength;
     control.addEventListener('input', () => { session.values[f.name] = control.value; });
+    if (f.followFileName) {
+      session.refreshers.push(() => {
+        const file = session.files[0];
+        control.placeholder = file ? file.name.replace(/\.[^.]+$/, '') : (f.placeholder || '');
+      });
+    }
   }
   let output = null;
   if (f.type === 'range') {
