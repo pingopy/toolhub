@@ -12,8 +12,12 @@ export const SUGGESTIONS = {
   'video-audio': ['video-convert'],
 };
 
-// Ferramentas que já aceitam o resultado de um job como entrada (sem novo upload).
-export const JOB_INPUT_TOOLS = new Set(['image-compress', 'image-convert']);
+// Ferramentas que aceitam o resultado de um job como entrada (sem novo upload).
+export const JOB_INPUT_TOOLS = new Set([
+  'image-compress', 'image-convert',
+  'pdf-compress', 'pdf-merge',
+  'video-convert', 'video-audio',
+]);
 
 export function renderSuggestions(tool, job, onPick) {
   const resultExt = ext(job.filename || '');

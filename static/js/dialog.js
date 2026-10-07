@@ -137,7 +137,7 @@ function buildDropzone(tool, session, listBox, clearErr, showErr) {
     if (bad) { showErr(`“${bad.name}” não é um formato suportado. Use: ${tool.exts.map((e) => e.toUpperCase()).join(', ')}.`); return; }
     const tooBig = incoming.find((f) => f.size > MAX_UPLOAD_BYTES);
     if (tooBig) { showErr(`“${tooBig.name}” passa do limite de 2 GB.`); return; }
-    session.source = null;
+    if (!tool.multiple) session.source = null;
     session.files = tool.multiple ? [...session.files, ...incoming] : incoming.slice(0, 1);
     renderFileList(tool, session, listBox);
     session.onFilesChanged();
@@ -152,11 +152,11 @@ function buildDropzone(tool, session, listBox, clearErr, showErr) {
 
 function renderFileList(tool, session, box) {
   box.replaceChildren();
-  if (session.source && !session.files.length) {
+  if (session.source) {
     const src = session.source;
     const parts = [];
     if (src.size != null) parts.push(fmtBytes(src.size));
-    if (session.meta) parts.push(`${session.meta.width}×${session.meta.height} px`);
+    if (session.meta && !session.files.length) parts.push(`${session.meta.width}×${session.meta.height} px`);
     parts.push('resultado anterior');
     box.append(el('div', { class: 'file-item' },
       icon('file'),
@@ -164,8 +164,6 @@ function renderFileList(tool, session, box) {
         el('p', { class: 'file-name', title: src.name, text: src.name }),
         el('p', { class: 'file-size', text: parts.join(' · ') })),
       el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Remover ${src.name}`, onclick: () => { session.source = null; session.meta = null; renderFileList(tool, session, box); session.onFilesChanged(); } }, icon('trash-2'))));
-    refreshIcons();
-    return;
   }
   session.files.forEach((file, i) => {
     const move = (dir) => {
@@ -249,8 +247,8 @@ function buildField(f, session) {
 function validate(tool, session) {
   if (tool.input === 'file') {
     const min = tool.minFiles || 1;
-    const usingSource = !!session.source && !session.files.length;
-    if (!usingSource && session.files.length < min) {
+    const count = session.files.length + (session.source ? 1 : 0);
+    if (count < min) {
       return tool.multiple ? `Selecione pelo menos ${min} arquivos para continuar.` : 'Selecione um arquivo para continuar.';
     }
   } else {
@@ -277,9 +275,9 @@ async function run(tool, session, ui) {
   form.hidden = true; resultBox.hidden = true; progressBox.hidden = false;
   const prog = progressUI(progressBox);
   const isFile = tool.input === 'file';
-  const usingSource = isFile && !!session.source && !session.files.length;
+  const onlySource = isFile && !!session.source && !session.files.length;
   const total = isFile ? 2 : 1;
-  const sendText = usingSource ? 'Preparando o arquivo…' : 'Enviando arquivo…';
+  const sendText = onlySource ? 'Preparando o arquivo…' : 'Enviando arquivo…';
 
   try {
     let started;
@@ -287,8 +285,8 @@ async function run(tool, session, ui) {
       const values = { ...session.values };
       if (values.mode === 'quality' && 'target_height' in values) values.target_height = '';
       const fd = new FormData();
-      if (usingSource) fd.append('source_job_id', session.source.jobId);
-      else session.files.forEach((f) => fd.append(tool.fieldName, f));
+      if (session.source) fd.append('source_job_id', session.source.jobId);
+      session.files.forEach((f) => fd.append(tool.fieldName, f));
       for (const [k, v] of Object.entries(values)) fd.append(k, v);
       prog.set({ stepText: `Etapa 1 de ${total}`, text: sendText, percent: 0 });
       started = await xhrPost(tool.endpoint, fd,
@@ -302,7 +300,7 @@ async function run(tool, session, ui) {
 
     const stepText = `Etapa ${total} de ${total}`;
     const job = await pollJob(started.job_id, (j) => prog.set({
-      stepText, text: j.stage || 'Processando…', percent: j.progress, detailText: j.detail,
+      stepText, text: j.stage || 'Processando…', percent: j.progress, detail: j.detail,
     }));
     showResult(tool, job, ui);
   } catch (err) {
