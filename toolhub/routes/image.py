@@ -1,6 +1,4 @@
 """Rota de imagem: converter e compactar."""
-import uuid
-
 from flask import Blueprint, jsonify, request
 
 from toolhub.config import IMAGE_FORMATS, IMAGE_INPUT_EXTS
@@ -8,7 +6,7 @@ from toolhub.errors import UserError
 from toolhub.jobs import create_job, run_job
 from toolhub.responses import error_response
 from toolhub.services.image_service import work_image_convert
-from toolhub.storage import save_upload
+from toolhub.sources import resolve_source
 
 bp = Blueprint("image", __name__)
 
@@ -16,8 +14,9 @@ bp = Blueprint("image", __name__)
 @bp.route("/image/convert", methods=["POST"])
 def image_convert():
     file = request.files.get("file")
+    source_job_id = request.form.get("source_job_id", "").strip()
     fmt = request.form.get("format", "original").lower()
-    if not file:
+    if not file and not source_job_id:
         return error_response("Nenhum arquivo foi enviado.")
     if fmt not in IMAGE_FORMATS:
         return error_response("Formato de saída inválido.")
@@ -33,7 +32,7 @@ def image_convert():
         return error_response("A resolução-alvo deve estar entre 1 e 20000 pixels.")
     output_name = request.form.get("output_name", "").strip()
     try:
-        path, stem, ext = save_upload(file, uuid.uuid4().hex[:8], IMAGE_INPUT_EXTS)
+        path, stem, ext = resolve_source(file, source_job_id, IMAGE_INPUT_EXTS)
     except UserError as e:
         return error_response(str(e))
     job_id = create_job("image-convert")

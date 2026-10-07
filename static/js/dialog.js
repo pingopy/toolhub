@@ -4,7 +4,7 @@ import { AppError, GENERIC_MESSAGE, friendly } from './errors.js';
 import { addHistory } from './history.js';
 import { readImageSize, resolutionOptions } from './imageInfo.js';
 import { progressUI } from './progress.js';
-import { renderSuggestions } from './suggestions.js';
+import { JOB_INPUT_TOOLS, renderSuggestions } from './suggestions.js';
 import { $, el, ext, fmtBytes, icon, refreshIcons } from './utils.js';
 
 const dialog = $('#tool-dialog');
@@ -19,20 +19,23 @@ export function initDialog() {
   dialog.addEventListener('close', () => { busy = false; });
 }
 
-export function openTool(tool) {
+export function openTool(tool, source = null) {
   $('#dialog-title').textContent = tool.title;
   $('#dialog-desc').textContent = tool.desc;
   const iconHost = $('#dialog-icon');
   iconHost.replaceWith(icon(tool.icon));
   dialog.querySelector('.sheet-title > i, .sheet-title > svg').id = 'dialog-icon';
-  buildToolUI(tool);
+  buildToolUI(tool, source);
   if (!dialog.open) dialog.showModal();
   refreshIcons();
 }
 
-function buildToolUI(tool) {
+function buildToolUI(tool, source = null) {
   dialogBody.replaceChildren();
-  const session = { files: [], values: {}, meta: null, refreshers: [] };
+  const session = {
+    files: [], values: {}, meta: null, refreshers: [],
+    source: source && JOB_INPUT_TOOLS.has(tool.id) ? source : null,
+  };
   for (const f of tool.fields) session.values[f.name] = f.value ?? '';
 
   const errorBox = el('div', { class: 'form-error', role: 'alert', hidden: true });
@@ -57,9 +60,23 @@ function buildToolUI(tool) {
     }
     session.rerender();
   };
+  const loadSourceMeta = async () => {
+    const src = session.source;
+    if (!src || tool.probe !== 'image') return;
+    try {
+      const blob = await (await fetch(src.url)).blob();
+      const meta = await readImageSize(blob);
+      if (session.source === src) {
+        session.meta = meta;
+        session.refreshers.forEach((fn) => fn());
+        session.rerender();
+      }
+    } catch { /* sem dimensões: segue só com a compressão por % */ }
+  };
 
   if (tool.input === 'file') {
     form.append(buildDropzone(tool, session, fileListBox, clearFormError, showFormError), fileListBox);
+    renderFileList(tool, session, fileListBox);
   }
 
   const conditional = [];
@@ -72,7 +89,7 @@ function buildToolUI(tool) {
   const refreshConditional = () => {
     for (const { node, rule, needsFile } of conditional) {
       const byRule = !rule || session.values[rule.name] === rule.value;
-      const byFile = !needsFile || session.files.length > 0;
+      const byFile = !needsFile || session.files.length > 0 || !!session.source;
       const show = byRule && byFile;
       node.hidden = !show;
       node.style.display = show ? '' : 'none';
@@ -81,6 +98,7 @@ function buildToolUI(tool) {
   session.refreshers.push(refreshConditional);
   form.addEventListener('change', refreshConditional);
   refreshConditional();
+  session.refreshers.forEach((fn) => fn());
 
   const submitBtn = el('button', { type: 'submit', class: 'btn btn-primary' }, icon('play'), tool.submit);
   form.append(errorBox, el('div', { class: 'form-actions' }, submitBtn));
@@ -100,6 +118,7 @@ function buildToolUI(tool) {
   const first = form.querySelector('input:not([type=hidden]), select');
   if (first && tool.input !== 'file') setTimeout(() => first.focus(), 50);
   refreshIcons();
+  loadSourceMeta();
 }
 
 function buildDropzone(tool, session, listBox, clearErr, showErr) {
@@ -118,6 +137,7 @@ function buildDropzone(tool, session, listBox, clearErr, showErr) {
     if (bad) { showErr(`“${bad.name}” não é um formato suportado. Use: ${tool.exts.map((e) => e.toUpperCase()).join(', ')}.`); return; }
     const tooBig = incoming.find((f) => f.size > MAX_UPLOAD_BYTES);
     if (tooBig) { showErr(`“${tooBig.name}” passa do limite de 2 GB.`); return; }
+    session.source = null;
     session.files = tool.multiple ? [...session.files, ...incoming] : incoming.slice(0, 1);
     renderFileList(tool, session, listBox);
     session.onFilesChanged();
@@ -132,6 +152,21 @@ function buildDropzone(tool, session, listBox, clearErr, showErr) {
 
 function renderFileList(tool, session, box) {
   box.replaceChildren();
+  if (session.source && !session.files.length) {
+    const src = session.source;
+    const parts = [];
+    if (src.size != null) parts.push(fmtBytes(src.size));
+    if (session.meta) parts.push(`${session.meta.width}×${session.meta.height} px`);
+    parts.push('resultado anterior');
+    box.append(el('div', { class: 'file-item' },
+      icon('file'),
+      el('div', { class: 'file-info' },
+        el('p', { class: 'file-name', title: src.name, text: src.name }),
+        el('p', { class: 'file-size', text: parts.join(' · ') })),
+      el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Remover ${src.name}`, onclick: () => { session.source = null; session.meta = null; renderFileList(tool, session, box); session.onFilesChanged(); } }, icon('trash-2'))));
+    refreshIcons();
+    return;
+  }
   session.files.forEach((file, i) => {
     const move = (dir) => {
       const j = i + dir;
@@ -192,8 +227,8 @@ function buildField(f, session) {
     control.addEventListener('input', () => { session.values[f.name] = control.value; });
     if (f.followFileName) {
       session.refreshers.push(() => {
-        const file = session.files[0];
-        control.placeholder = file ? file.name.replace(/\.[^.]+$/, '') : (f.placeholder || '');
+        const name = session.files[0]?.name || session.source?.name;
+        control.placeholder = name ? name.replace(/\.[^.]+$/, '') : (f.placeholder || '');
       });
     }
   }
@@ -214,7 +249,8 @@ function buildField(f, session) {
 function validate(tool, session) {
   if (tool.input === 'file') {
     const min = tool.minFiles || 1;
-    if (session.files.length < min) {
+    const usingSource = !!session.source && !session.files.length;
+    if (!usingSource && session.files.length < min) {
       return tool.multiple ? `Selecione pelo menos ${min} arquivos para continuar.` : 'Selecione um arquivo para continuar.';
     }
   } else {
@@ -241,7 +277,9 @@ async function run(tool, session, ui) {
   form.hidden = true; resultBox.hidden = true; progressBox.hidden = false;
   const prog = progressUI(progressBox);
   const isFile = tool.input === 'file';
+  const usingSource = isFile && !!session.source && !session.files.length;
   const total = isFile ? 2 : 1;
+  const sendText = usingSource ? 'Preparando o arquivo…' : 'Enviando arquivo…';
 
   try {
     let started;
@@ -249,11 +287,12 @@ async function run(tool, session, ui) {
       const values = { ...session.values };
       if (values.mode === 'quality' && 'target_height' in values) values.target_height = '';
       const fd = new FormData();
-      session.files.forEach((f) => fd.append(tool.fieldName, f));
+      if (usingSource) fd.append('source_job_id', session.source.jobId);
+      else session.files.forEach((f) => fd.append(tool.fieldName, f));
       for (const [k, v] of Object.entries(values)) fd.append(k, v);
-      prog.set({ stepText: `Etapa 1 de ${total}`, text: 'Enviando arquivo…', percent: 0 });
+      prog.set({ stepText: `Etapa 1 de ${total}`, text: sendText, percent: 0 });
       started = await xhrPost(tool.endpoint, fd,
-        (p) => prog.set({ stepText: `Etapa 1 de ${total}`, text: 'Enviando arquivo…', percent: p }),
+        (p) => prog.set({ stepText: `Etapa 1 de ${total}`, text: sendText, percent: p }),
         () => prog.set({ stepText: `Etapa 2 de ${total}`, text: 'Aguardando o servidor…', percent: null }));
     } else {
       prog.set({ stepText: 'Etapa 1 de 1', text: 'Iniciando…', percent: null });
@@ -295,7 +334,7 @@ function showResult(tool, job, ui) {
   }
 
   const displayName = job.title || job.filename;
-  const suggestions = renderSuggestions(tool.id, (next) => { resultBox.hidden = true; openTool(next); });
+  const suggestions = renderSuggestions(tool, job, (next, source) => { resultBox.hidden = true; openTool(next, source); });
 
   resultBox.replaceChildren(
     el('div', { class: 'result', role: 'status' },

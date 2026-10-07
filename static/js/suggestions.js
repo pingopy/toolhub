@@ -1,5 +1,5 @@
 import { TOOL_BY_ID } from './tools.js';
-import { el, icon } from './utils.js';
+import { el, ext, icon } from './utils.js';
 
 // Único lugar para editar: ferramenta concluída -> ferramentas sugeridas.
 export const SUGGESTIONS = {
@@ -12,16 +12,29 @@ export const SUGGESTIONS = {
   'video-audio': ['video-convert'],
 };
 
-export function renderSuggestions(toolId, onPick) {
-  const tools = (SUGGESTIONS[toolId] || []).map((id) => TOOL_BY_ID[id]).filter(Boolean);
+// Ferramentas que já aceitam o resultado de um job como entrada (sem novo upload).
+export const JOB_INPUT_TOOLS = new Set(['image-compress', 'image-convert']);
+
+export function renderSuggestions(tool, job, onPick) {
+  const resultExt = ext(job.filename || '');
+  const tools = (SUGGESTIONS[tool.id] || [])
+    .map((id) => TOOL_BY_ID[id])
+    .filter((t) => t && t.category === tool.category && (t.input !== 'file' || t.exts.includes(resultExt)));
   if (!tools.length) return null;
 
+  const source = {
+    jobId: job.id,
+    name: job.title || job.filename,
+    size: job.size_after,
+    url: job.download_url,
+  };
+
   const items = tools.map((t) => el('li', {},
-    el('button', { type: 'button', class: 'suggestion-btn', onclick: () => onPick(t) },
+    el('button', { type: 'button', class: 'suggestion-btn', onclick: () => onPick(t, JOB_INPUT_TOOLS.has(t.id) ? source : null) },
       icon(t.icon),
       el('span', { text: t.title }))));
 
   return el('section', { class: 'suggestions', 'aria-labelledby': 'suggestions-title' },
-    el('h3', { id: 'suggestions-title', class: 'suggestions-title', text: 'Quer fazer mais alguma coisa?' }),
+    el('h3', { id: 'suggestions-title', class: 'suggestions-title', text: 'Continuar com este arquivo' }),
     el('ul', { class: 'suggestion-grid', role: 'list' }, items));
 }
