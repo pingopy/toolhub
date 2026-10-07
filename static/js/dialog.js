@@ -300,7 +300,7 @@ async function run(tool, session, ui) {
 
     const stepText = `Etapa ${total} de ${total}`;
     const job = await pollJob(started.job_id, (j) => prog.set({
-      stepText, text: j.stage || 'Processando…', percent: j.progress, detail: j.detail,
+      stepText, text: j.stage || 'Processando…', percent: j.progress, detailText: j.detail,
     }));
     showResult(tool, job, ui);
   } catch (err) {
