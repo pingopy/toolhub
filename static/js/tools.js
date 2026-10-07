@@ -14,6 +14,13 @@ export const INPUTS = [
 const VIDEO_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'wmv', 'm4v', 'mpg', 'mpeg', '3gp'];
 const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
 
+const OUTPUT_NAME_FIELD = {
+  name: 'output_name', label: 'Nome do arquivo final', type: 'text', value: '',
+  placeholder: 'Opcional — sem isso, usa o nome original', maxlength: 100,
+  hint: 'Escreva só o nome, sem a extensão. Ela é definida pelo formato.',
+  needsFile: true, followFileName: true,
+};
+
 export const TOOLS = [
   {
     id: 'pdf-compress', category: 'pdf', input: 'file', icon: 'file-down',
@@ -58,17 +65,21 @@ export const TOOLS = [
     fields: [{ name: 'format', type: 'hidden', value: 'mp3' }],
   },
   {
-    id: 'image-compress', category: 'image', input: 'file', icon: 'image-down',
-    title: 'Compactar imagem', desc: 'Diminui o peso da imagem mantendo o formato original.',
-    tags: ['reduzir', 'comprimir', 'jpg', 'png', 'webp', 'otimizar'],
+    id: 'image-compress', category: 'image', input: 'file', icon: 'image-down', probe: 'image',
+    title: 'Compactar imagem', desc: 'Diminui o peso da imagem por qualidade ou reduzindo a resolução.',
+    tags: ['reduzir', 'comprimir', 'jpg', 'png', 'webp', 'otimizar', 'resolução', '720p', 'hd'],
     endpoint: '/image/convert', fieldName: 'file', exts: IMAGE_EXTS, multiple: false,
     dropLabel: 'Arraste uma imagem aqui', submit: 'Compactar imagem',
     fields: [
       { name: 'format', type: 'hidden', value: 'original' },
+      { name: 'mode', label: 'Como reduzir', type: 'select', value: 'quality',
+        options: [['quality', 'Por qualidade (%)'], ['resolution', 'Por resolução']] },
       { name: 'quality', label: 'Qualidade', type: 'range', min: 30, max: 100, value: 75, suffix: '%',
-        hint: 'Menor qualidade gera arquivos menores. PNG ignora este ajuste.' },
-      { name: 'max_width', label: 'Largura máxima (px)', type: 'number', min: 0, max: 20000, value: '',
-        placeholder: 'Opcional, ex.: 1920', hint: 'Deixe vazio para manter o tamanho original.' },
+        hint: 'Menor qualidade gera arquivos menores. PNG ignora este ajuste.',
+        showWhen: { name: 'mode', value: 'quality' } },
+      { name: 'target_height', label: 'Resolução', type: 'resolution', value: '',
+        showWhen: { name: 'mode', value: 'resolution' } },
+      OUTPUT_NAME_FIELD,
     ],
   },
   {
@@ -82,6 +93,7 @@ export const TOOLS = [
         options: [['webp', 'WEBP'], ['jpg', 'JPG'], ['png', 'PNG']] },
       { name: 'quality', label: 'Qualidade', type: 'range', min: 30, max: 100, value: 85, suffix: '%',
         hint: 'Vale para JPG e WEBP.' },
+      OUTPUT_NAME_FIELD,
     ],
   },
 ];
