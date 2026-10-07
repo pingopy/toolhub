@@ -7,6 +7,8 @@ Prototipo web (Flask) para testar as ferramentas antes de migrar para o app desk
 - Mesclar PDFs (pypdf)
 - Baixar video/audio do YouTube (yt-dlp)
 - Converter formato de video (ffmpeg)
+- Extrair audio de video em MP3 (ffmpeg)
+- Compactar e converter imagens (Pillow)
 
 ## Requisitos
 - Python 3.10+
@@ -60,19 +62,51 @@ O YouTube bloqueia downloads sem cookies de sessao valida ("Sign in to confirm y
 ## Estrutura
 ```
 toolhub/
-  app.py               -> backend Flask com todas as rotas
-  templates/index.html -> interface web (front-end unico)
-  uploads/             -> arquivos temporarios de upload (limpos automaticamente)
-  downloads/           -> arquivos processados prontos para baixar
-  cookies.txt          -> cookies do YouTube (NAO versionar, ver secao acima)
+  app.py                  -> ponto de entrada: so cria o app (create_app) e inicia o servidor
+  toolhub/                -> back-end Flask em camadas
+    __init__.py           -> create_app(): configuracao e registro dos blueprints
+    config.py             -> caminhos, limites, formatos e TTL
+    errors.py             -> UserError e mensagens amigaveis (sem Flask)
+    responses.py          -> respostas de erro HTTP e tratamento de upload
+    storage.py            -> upload, limpeza por TTL e URL de download
+    jobs.py               -> criacao, atualizacao, execucao e consulta de jobs
+    routes/               -> um Blueprint por area: pages, api, pdf, image, video, youtube
+    services/             -> processamento (pdf, image, video, youtube), sem importar Flask
+  templates/index.html    -> pagina unica da interface
+  static/css/style.css    -> estilos
+  static/js/              -> front-end em modulos ES (carregados por main.js)
+    main.js               -> inicializacao
+    config.js             -> constantes (TTL, limite de upload, chaves do storage)
+    tools.js              -> catalogo de categorias e ferramentas
+    catalog.js            -> filtros, busca e cards
+    dialog.js             -> formulario da ferramenta, upload, execucao e resultado
+    api.js                -> chamadas ao servidor (upload, JSON e acompanhamento de jobs)
+    errors.js             -> AppError e mensagens amigaveis
+    progress.js           -> barra de progresso
+    history.js            -> historico de recentes
+    theme.js              -> tema claro/escuro
+    utils.js              -> helpers de DOM e formatacao
+  uploads/                -> arquivos temporarios de upload (limpos automaticamente)
+  downloads/              -> arquivos processados prontos para baixar
+  cookies.txt             -> cookies do YouTube (NAO versionar, ver secao acima)
   requirements.txt
   .gitignore
-  ROADMAP.md           -> historico de decisoes e proximos passos
+  ROADMAP.md              -> historico de decisoes e proximos passos
 ```
+
+### Camadas
+| Camada | Responsabilidade |
+|---|---|
+| `routes/` | Validar a requisicao, criar o job e devolver `job_id` |
+| `services/` | Processar o arquivo, sem importar nada do Flask |
+| `jobs.py`, `storage.py`, `errors.py`, `config.py` | Jobs, arquivos, erros e constantes |
+
+O contrato entre front e back nao muda: `POST` da ferramenta devolve `job_id`, e `GET /api/jobs/<id>` devolve `status`, `stage`, `progress`, `detail`, `download_url`, `size_before`, `size_after`, `title` e `filename`.
 
 ## Observacoes
 - Este e um prototipo de teste, sem autenticacao, pensado para uso local/interno.
 - yt-dlp pode falhar se o YouTube mudar a API; mantenha o pacote atualizado (`pip install -U "yt-dlp[default]"`).
 - O reloader do Flask fica desativado (`use_reloader=False`) para evitar que o servidor reinicie sozinho durante downloads/conversoes longas.
 - Para converter para MP3 no conversor de video, o ffmpeg extrai apenas o audio.
-- Os endpoints usados aqui (`/pdf/compress`, `/pdf/merge`, `/youtube/download`, `/video/convert`) sao os mesmos que podem ser reaproveitados como chamadas HTTP no futuro app C#/Avalonia (migracao pausada, ver ROADMAP.md).
+- O front-end usa modulos ES (`<script type="module">`); ao atualizar o JS, force o recarregamento do navegador (`Ctrl+Shift+R`) para evitar cache antigo.
+- Os endpoints usados aqui (`/pdf/compress`, `/pdf/merge`, `/youtube/download`, `/video/convert`, `/image/convert`) sao os mesmos que podem ser reaproveitados como chamadas HTTP no futuro app C#/Avalonia (migracao pausada, ver ROADMAP.md).

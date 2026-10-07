@@ -1,0 +1,89 @@
+export const CATEGORIES = [
+  { id: 'all', label: 'Todas', icon: 'layout-grid', note: '' },
+  { id: 'pdf', label: 'PDF', icon: 'file-text', note: 'Organize e reduza documentos.' },
+  { id: 'video', label: 'Vídeo', icon: 'clapperboard', note: 'Baixe, converta e extraia áudio.' },
+  { id: 'image', label: 'Imagem', icon: 'image', note: 'Otimize para web ou troque o formato.' },
+];
+
+export const INPUTS = [
+  { id: 'any', label: 'Qualquer entrada' },
+  { id: 'file', label: 'Arquivo' },
+  { id: 'link', label: 'Link' },
+];
+
+const VIDEO_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'wmv', 'm4v', 'mpg', 'mpeg', '3gp'];
+const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
+
+export const TOOLS = [
+  {
+    id: 'pdf-compress', category: 'pdf', input: 'file', icon: 'file-down',
+    title: 'Compactar PDF', desc: 'Reduz o tamanho do arquivo mantendo o conteúdo intacto.',
+    tags: ['reduzir', 'comprimir', 'tamanho', 'leve'],
+    endpoint: '/pdf/compress', fieldName: 'file', exts: ['pdf'], multiple: false,
+    dropLabel: 'Arraste um PDF aqui', fields: [], submit: 'Compactar PDF',
+  },
+  {
+    id: 'pdf-merge', category: 'pdf', input: 'file', icon: 'files',
+    title: 'Mesclar PDFs', desc: 'Junta vários PDFs em um só, na ordem que você escolher.',
+    tags: ['unir', 'juntar', 'combinar', 'merge'],
+    endpoint: '/pdf/merge', fieldName: 'files', exts: ['pdf'], multiple: true, minFiles: 2,
+    dropLabel: 'Arraste 2 ou mais PDFs aqui', fields: [], submit: 'Mesclar PDFs',
+  },
+  {
+    id: 'youtube', category: 'video', input: 'link', icon: 'youtube',
+    title: 'Baixar do YouTube', desc: 'Salve um vídeo em MP4 ou apenas o áudio em MP3.',
+    tags: ['download', 'baixar', 'mp3', 'mp4', 'música', 'youtube'],
+    endpoint: '/youtube/download', submit: 'Baixar',
+    fields: [
+      { name: 'url', label: 'Link do vídeo', type: 'url', placeholder: 'https://www.youtube.com/watch?v=…', value: '' },
+      { name: 'format', label: 'Formato', type: 'select', value: 'mp4',
+        options: [['mp4', 'Vídeo (MP4)'], ['mp3', 'Somente áudio (MP3)']] },
+    ],
+  },
+  {
+    id: 'video-convert', category: 'video', input: 'file', icon: 'film',
+    title: 'Converter vídeo', desc: 'Troque o formato do vídeo entre MP4, WEBM, AVI, MOV e MKV.',
+    tags: ['formato', 'mp4', 'webm', 'avi', 'mov', 'mkv', 'ffmpeg'],
+    endpoint: '/video/convert', fieldName: 'file', exts: VIDEO_EXTS, multiple: false,
+    dropLabel: 'Arraste um vídeo aqui', submit: 'Converter vídeo',
+    fields: [{ name: 'format', label: 'Converter para', type: 'select', value: 'mp4',
+      options: [['mp4', 'MP4'], ['webm', 'WEBM'], ['mkv', 'MKV'], ['mov', 'MOV'], ['avi', 'AVI']] }],
+  },
+  {
+    id: 'video-audio', category: 'video', input: 'file', icon: 'audio-lines',
+    title: 'Extrair áudio de vídeo', desc: 'Gera um MP3 a partir de qualquer vídeo, sem recodificar o vídeo.',
+    tags: ['mp3', 'áudio', 'música', 'extrair'],
+    endpoint: '/video/convert', fieldName: 'file', exts: VIDEO_EXTS, multiple: false,
+    dropLabel: 'Arraste um vídeo aqui', submit: 'Extrair MP3',
+    fields: [{ name: 'format', type: 'hidden', value: 'mp3' }],
+  },
+  {
+    id: 'image-compress', category: 'image', input: 'file', icon: 'image-down',
+    title: 'Compactar imagem', desc: 'Diminui o peso da imagem mantendo o formato original.',
+    tags: ['reduzir', 'comprimir', 'jpg', 'png', 'webp', 'otimizar'],
+    endpoint: '/image/convert', fieldName: 'file', exts: IMAGE_EXTS, multiple: false,
+    dropLabel: 'Arraste uma imagem aqui', submit: 'Compactar imagem',
+    fields: [
+      { name: 'format', type: 'hidden', value: 'original' },
+      { name: 'quality', label: 'Qualidade', type: 'range', min: 30, max: 100, value: 75, suffix: '%',
+        hint: 'Menor qualidade gera arquivos menores. PNG ignora este ajuste.' },
+      { name: 'max_width', label: 'Largura máxima (px)', type: 'number', min: 0, max: 20000, value: '',
+        placeholder: 'Opcional, ex.: 1920', hint: 'Deixe vazio para manter o tamanho original.' },
+    ],
+  },
+  {
+    id: 'image-convert', category: 'image', input: 'file', icon: 'image-play',
+    title: 'Converter imagem', desc: 'Converta entre JPG, PNG e WEBP.',
+    tags: ['formato', 'jpg', 'png', 'webp', 'converter'],
+    endpoint: '/image/convert', fieldName: 'file', exts: IMAGE_EXTS, multiple: false,
+    dropLabel: 'Arraste uma imagem aqui', submit: 'Converter imagem',
+    fields: [
+      { name: 'format', label: 'Converter para', type: 'select', value: 'webp',
+        options: [['webp', 'WEBP'], ['jpg', 'JPG'], ['png', 'PNG']] },
+      { name: 'quality', label: 'Qualidade', type: 'range', min: 30, max: 100, value: 85, suffix: '%',
+        hint: 'Vale para JPG e WEBP.' },
+    ],
+  },
+];
+
+export const TOOL_BY_ID = Object.fromEntries(TOOLS.map((t) => [t.id, t]));
