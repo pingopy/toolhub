@@ -1,4 +1,5 @@
 flask
-yt-dlp
-pypdf
 pikepdf
+pypdf
+yt-dlp
+Pillow

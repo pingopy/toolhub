@@ -1,217 +1,101 @@
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-BR" data-theme="light">
 <head>
-<meta charset="UTF-8">
-<title>Tool Hub - Prototipo</title>
-<style>
-  * { box-sizing: border-box; }
-  body {
-    font-family: -apple-system, Segoe UI, Roboto, sans-serif;
-    background: #0f1117;
-    color: #e6e6e6;
-    margin: 0;
-    padding: 40px 20px;
-  }
-  h1 { text-align: center; font-size: 28px; margin-bottom: 4px; }
-  p.subtitle { text-align: center; color: #999; margin-bottom: 40px; }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-    gap: 20px;
-    max-width: 1100px;
-    margin: 0 auto;
-  }
-  .card {
-    background: #1a1d29;
-    border: 1px solid #2a2e3d;
-    border-radius: 12px;
-    padding: 24px;
-  }
-  .card h2 { margin-top: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
-  input[type="text"], input[type="file"], select {
-    width: 100%;
-    padding: 10px;
-    margin: 8px 0;
-    border-radius: 8px;
-    border: 1px solid #333849;
-    background: #12141c;
-    color: #e6e6e6;
-  }
-  button {
-    width: 100%;
-    padding: 10px;
-    border: none;
-    border-radius: 8px;
-    background: #4f7cff;
-    color: white;
-    font-weight: 600;
-    cursor: pointer;
-    margin-top: 6px;
-  }
-  button:hover { background: #3a63e0; }
-  button:disabled { background: #444; cursor: not-allowed; }
-  .status { margin-top: 10px; font-size: 13px; min-height: 20px; }
-  .status.success { color: #4ade80; }
-  .status.error { color: #f87171; }
-  a.download-link {
-    color: #4f7cff;
-    text-decoration: underline;
-  }
-  .badge {
-    font-size: 11px;
-    background: #2a2e3d;
-    padding: 2px 8px;
-    border-radius: 20px;
-    color: #9ca3af;
-  }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tool Hub</title>
+  <meta name="description" content="Hub pessoal de ferramentas para PDF, vídeo e imagem.">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&f[]=cabinet-grotesk@700,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('toolhub.theme'); } catch (e) {}
+      var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Ir para o conteúdo</a>
 
-<h1>🛠️ Tool Hub</h1>
-<p class="subtitle">Prototipo local para testar as ferramentas antes do app desktop</p>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="Tool Hub, página inicial">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect x="3" y="3" width="11" height="11" rx="2" stroke="currentColor" stroke-width="2.5"/>
+          <rect x="18" y="3" width="11" height="11" rx="2" fill="currentColor"/>
+          <rect x="3" y="18" width="11" height="11" rx="2" fill="currentColor"/>
+          <rect x="18" y="18" width="11" height="11" rx="2" stroke="currentColor" stroke-width="2.5"/>
+        </svg>
+        <span class="brand-name">Tool Hub</span>
+      </a>
 
-<div class="grid">
+      <div class="search" role="search">
+        <i data-lucide="search" class="search-icon" aria-hidden="true"></i>
+        <label for="search" class="sr-only">Buscar ferramentas</label>
+        <input id="search" type="search" placeholder="Buscar ferramenta, formato ou ação…" autocomplete="off" spellcheck="false">
+        <kbd class="search-kbd" aria-hidden="true">/</kbd>
+        <button type="button" class="icon-btn search-clear" id="search-clear" aria-label="Limpar busca" hidden>
+          <i data-lucide="x" aria-hidden="true"></i>
+        </button>
+      </div>
 
-  <div class="card">
-    <h2>📄 Compactar PDF <span class="badge">pikepdf</span></h2>
-    <form id="form-compress">
-      <input type="file" name="file" accept="application/pdf" required>
-      <button type="submit">Compactar</button>
-    </form>
-    <div class="status" id="status-compress"></div>
-  </div>
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="Alternar tema claro ou escuro">
+        <i data-lucide="moon" aria-hidden="true"></i>
+      </button>
+    </div>
+  </header>
 
-  <div class="card">
-    <h2>📎 Mesclar PDFs <span class="badge">pypdf</span></h2>
-    <form id="form-merge">
-      <input type="file" name="files" accept="application/pdf" multiple required>
-      <button type="submit">Mesclar (2+ arquivos)</button>
-    </form>
-    <div class="status" id="status-merge"></div>
-  </div>
+  <main id="main" class="container">
+    <section class="intro" aria-labelledby="page-title">
+      <h1 id="page-title">O que você quer fazer hoje?</h1>
+      <p class="intro-sub">Compacte PDFs, baixe vídeos, converta mídia e otimize imagens, tudo em um lugar só.</p>
+    </section>
 
-  <div class="card">
-    <h2>▶️ Baixar vídeo do YouTube <span class="badge">yt-dlp</span></h2>
-    <form id="form-youtube">
-      <input type="text" name="url" placeholder="https://youtube.com/watch?v=..." required>
-      <select name="format">
-        <option value="mp4">Vídeo (MP4)</option>
-        <option value="mp3">Somente áudio (MP3)</option>
-      </select>
-      <button type="submit">Baixar</button>
-    </form>
-    <div class="status" id="status-youtube"></div>
-  </div>
+    <section class="filters" aria-label="Filtros">
+      <div class="chip-row" id="category-chips" role="group" aria-label="Seção"></div>
+      <div class="chip-row chip-row-secondary" id="input-chips" role="group" aria-label="Tipo de entrada"></div>
+    </section>
 
-  <div class="card">
-    <h2>🎬 Converter vídeo <span class="badge">ffmpeg</span></h2>
-    <form id="form-video">
-      <input type="file" name="file" accept="video/*" required>
-      <select name="format">
-        <option value="mp4">MP4</option>
-        <option value="webm">WEBM</option>
-        <option value="avi">AVI</option>
-        <option value="mov">MOV</option>
-        <option value="mp3">MP3 (extrair áudio)</option>
-      </select>
-      <button type="submit">Converter</button>
-    </form>
-    <div class="status" id="status-video"></div>
-  </div>
+    <p class="results-meta" id="results-meta" aria-live="polite"></p>
 
-</div>
+    <div id="tools"></div>
 
-<script>
-function setStatus(el, msg, type) {
-  el.className = "status " + (type || "");
-  el.innerHTML = msg;
-}
+    <section class="recents" id="recents" aria-labelledby="recents-title" hidden>
+      <div class="section-head">
+        <h2 id="recents-title">Recentes</h2>
+        <button type="button" class="link-btn" id="clear-history">Limpar histórico</button>
+      </div>
+      <p class="section-note">Os arquivos ficam disponíveis por 2 horas após o processamento.</p>
+      <ul class="recent-list" id="recent-list"></ul>
+    </section>
+  </main>
 
-function withLoading(btn, fn) {
-  return async (e) => {
-    e.preventDefault();
-    btn.disabled = true;
-    const original = btn.textContent;
-    btn.textContent = "Processando...";
-    try {
-      await fn();
-    } finally {
-      btn.disabled = false;
-      btn.textContent = original;
-    }
-  };
-}
+  <footer class="footer">
+    <p>Tool Hub · uso pessoal · os arquivos temporários são apagados automaticamente.</p>
+  </footer>
 
-// Compress
-const formCompress = document.getElementById("form-compress");
-const statusCompress = document.getElementById("status-compress");
-formCompress.addEventListener("submit", withLoading(formCompress.querySelector("button"), async () => {
-  const fd = new FormData(formCompress);
-  setStatus(statusCompress, "Enviando...", "");
-  try {
-    const res = await fetch("/pdf/compress", { method: "POST", body: fd });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    setStatus(statusCompress, `Pronto! (${data.size_after_kb} KB) - <a class="download-link" href="${data.download_url}">Baixar</a>`, "success");
-  } catch (err) {
-    setStatus(statusCompress, "Erro: " + err.message, "error");
-  }
-}));
+  <dialog id="tool-dialog" class="sheet" aria-labelledby="dialog-title">
+    <div class="sheet-header">
+      <div class="sheet-title">
+        <i data-lucide="wrench" id="dialog-icon" aria-hidden="true"></i>
+        <div>
+          <h2 id="dialog-title">Ferramenta</h2>
+          <p id="dialog-desc" class="sheet-desc"></p>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" id="dialog-close" aria-label="Fechar">
+        <i data-lucide="x" aria-hidden="true"></i>
+      </button>
+    </div>
+    <div class="sheet-body" id="dialog-body"></div>
+  </dialog>
 
-// Merge
-const formMerge = document.getElementById("form-merge");
-const statusMerge = document.getElementById("status-merge");
-formMerge.addEventListener("submit", withLoading(formMerge.querySelector("button"), async () => {
-  const fd = new FormData(formMerge);
-  setStatus(statusMerge, "Enviando...", "");
-  try {
-    const res = await fetch("/pdf/merge", { method: "POST", body: fd });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    setStatus(statusMerge, `Pronto! - <a class="download-link" href="${data.download_url}">Baixar</a>`, "success");
-  } catch (err) {
-    setStatus(statusMerge, "Erro: " + err.message, "error");
-  }
-}));
+  <noscript><p class="noscript">O Tool Hub precisa de JavaScript para funcionar.</p></noscript>
 
-// YouTube
-const formYoutube = document.getElementById("form-youtube");
-const statusYoutube = document.getElementById("status-youtube");
-formYoutube.addEventListener("submit", withLoading(formYoutube.querySelector("button"), async () => {
-  const url = formYoutube.url.value;
-  const format = formYoutube.format.value;
-  setStatus(statusYoutube, "Baixando (pode levar um tempo)...", "");
-  try {
-    const res = await fetch("/youtube/download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, format })
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    setStatus(statusYoutube, `${data.title} - <a class="download-link" href="${data.download_url}">Baixar</a>`, "success");
-  } catch (err) {
-    setStatus(statusYoutube, "Erro: " + err.message, "error");
-  }
-}));
-
-// Video convert
-const formVideo = document.getElementById("form-video");
-const statusVideo = document.getElementById("status-video");
-formVideo.addEventListener("submit", withLoading(formVideo.querySelector("button"), async () => {
-  const fd = new FormData(formVideo);
-  setStatus(statusVideo, "Convertendo (pode levar um tempo)...", "");
-  try {
-    const res = await fetch("/video/convert", { method: "POST", body: fd });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    setStatus(statusVideo, `Pronto! - <a class="download-link" href="${data.download_url}">Baixar</a>`, "success");
-  } catch (err) {
-    setStatus(statusVideo, "Erro: " + err.message, "error");
-  }
-}));
-</script>
-
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>
 </html>
