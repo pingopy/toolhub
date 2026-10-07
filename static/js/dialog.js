@@ -2,6 +2,7 @@ import { MAX_UPLOAD_BYTES } from './config.js';
 import { postJSON, pollJob, xhrPost } from './api.js';
 import { AppError, GENERIC_MESSAGE, friendly } from './errors.js';
 import { addHistory } from './history.js';
+import { readImageSize, resolutionOptions } from './imageInfo.js';
 import { progressUI } from './progress.js';
 import { $, el, ext, fmtBytes, icon, refreshIcons } from './utils.js';
 
@@ -30,7 +31,7 @@ export function openTool(tool) {
 
 function buildToolUI(tool) {
   dialogBody.replaceChildren();
-  const session = { files: [], values: {} };
+  const session = { files: [], values: {}, meta: null, refreshers: [] };
   for (const f of tool.fields) session.values[f.name] = f.value ?? '';
 
   const errorBox = el('div', { class: 'form-error', role: 'alert', hidden: true });
@@ -43,13 +44,39 @@ function buildToolUI(tool) {
   const form = el('form', { class: 'tool-form', novalidate: true });
   const fileListBox = el('div', { class: 'file-list' });
 
+  session.rerender = () => renderFileList(tool, session, fileListBox);
+  session.onFilesChanged = async () => {
+    session.meta = null;
+    const file = session.files[0];
+    if (tool.probe === 'image' && file) {
+      const meta = await readImageSize(file).catch(() => null);
+      if (session.files[0] === file) session.meta = meta;
+    }
+    session.refreshers.forEach((fn) => fn());
+    session.rerender();
+  };
+
   if (tool.input === 'file') {
     form.append(buildDropzone(tool, session, fileListBox, clearFormError, showFormError), fileListBox);
   }
+
+  const conditional = [];
   for (const f of tool.fields) {
     const node = buildField(f, session);
-    if (node) form.append(node);
+    if (!node) continue;
+    form.append(node);
+    if (f.showWhen) conditional.push({ node, rule: f.showWhen });
   }
+  const refreshConditional = () => {
+    for (const { node, rule } of conditional) {
+      const show = session.values[rule.name] === rule.value;
+      node.hidden = !show;
+      node.style.display = show ? '' : 'none';
+    }
+  };
+  form.addEventListener('change', refreshConditional);
+  refreshConditional();
+
   const submitBtn = el('button', { type: 'submit', class: 'btn btn-primary' }, icon('play'), tool.submit);
   form.append(errorBox, el('div', { class: 'form-actions' }, submitBtn));
 
@@ -88,6 +115,7 @@ function buildDropzone(tool, session, listBox, clearErr, showErr) {
     if (tooBig) { showErr(`“${tooBig.name}” passa do limite de 2 GB.`); return; }
     session.files = tool.multiple ? [...session.files, ...incoming] : incoming.slice(0, 1);
     renderFileList(tool, session, listBox);
+    session.onFilesChanged();
   };
 
   input.addEventListener('change', () => { addFiles(input.files); input.value = ''; });
@@ -106,20 +134,46 @@ function renderFileList(tool, session, box) {
       [session.files[i], session.files[j]] = [session.files[j], session.files[i]];
       renderFileList(tool, session, box);
     };
+    const dims = i === 0 && session.meta ? ` · ${session.meta.width}×${session.meta.height} px` : '';
     box.append(el('div', { class: 'file-item' },
       icon('file'),
       el('div', { class: 'file-info' },
         el('p', { class: 'file-name', title: file.name, text: file.name }),
-        el('p', { class: 'file-size', text: fmtBytes(file.size) })),
+        el('p', { class: 'file-size', text: `${fmtBytes(file.size)}${dims}` })),
       tool.multiple && session.files.length > 1 && el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Mover ${file.name} para cima`, disabled: i === 0, onclick: () => move(-1) }, icon('arrow-up')),
       tool.multiple && session.files.length > 1 && el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Mover ${file.name} para baixo`, disabled: i === session.files.length - 1, onclick: () => move(1) }, icon('arrow-down')),
-      el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Remover ${file.name}`, onclick: () => { session.files.splice(i, 1); renderFileList(tool, session, box); } }, icon('trash-2'))));
+      el('button', { type: 'button', class: 'icon-btn', 'aria-label': `Remover ${file.name}`, onclick: () => { session.files.splice(i, 1); renderFileList(tool, session, box); session.onFilesChanged(); } }, icon('trash-2'))));
   });
   refreshIcons();
 }
 
+function buildResolutionField(f, session) {
+  const id = `f-${++fieldSeq}`;
+  const control = el('select', { id, name: f.name });
+  const hint = el('span', { class: 'hint' });
+  control.addEventListener('change', () => { session.values[f.name] = control.value; });
+  const refresh = () => {
+    const opts = session.meta ? resolutionOptions(session.meta) : [];
+    control.replaceChildren(...opts.map((o) => el('option', { value: String(o.height), text: o.label })));
+    const preferred = opts.find((o) => o.height === 720) || opts[0];
+    if (preferred) control.value = String(preferred.height);
+    session.values[f.name] = preferred ? String(preferred.height) : '';
+    control.disabled = !opts.length;
+    if (!session.meta) hint.textContent = 'Selecione uma imagem para ver as resoluções disponíveis.';
+    else if (!opts.length) hint.textContent = 'Esta imagem já é pequena. Use “Por qualidade (%)”.';
+    else hint.textContent = `Original: ${session.meta.width}×${session.meta.height}. Só aparecem resoluções menores que a original.`;
+  };
+  session.refreshers.push(refresh);
+  refresh();
+  return el('div', { class: 'field' },
+    el('label', { for: id, text: f.label }),
+    control,
+    hint);
+}
+
 function buildField(f, session) {
   if (f.type === 'hidden') return null;
+  if (f.type === 'resolution') return buildResolutionField(f, session);
   const id = `f-${++fieldSeq}`;
   let control;
   if (f.type === 'select') {
@@ -159,6 +213,9 @@ function validate(tool, session) {
     if (!/(^|\.)(youtube\.com|youtu\.be)$/i.test(host)) return 'Use um link do YouTube (youtube.com ou youtu.be).';
     session.values.url = url;
   }
+  if (session.values.mode === 'resolution' && !session.values.target_height) {
+    return 'Escolha uma resolução ou use “Por qualidade (%)”.';
+  }
   if ('max_width' in session.values && session.values.max_width !== '') {
     const w = Number(session.values.max_width);
     if (!Number.isInteger(w) || w < 1 || w > 20000) return 'A largura máxima deve ser um número entre 1 e 20000.';
@@ -177,9 +234,11 @@ async function run(tool, session, ui) {
   try {
     let started;
     if (isFile) {
+      const values = { ...session.values };
+      if (values.mode === 'quality' && 'target_height' in values) values.target_height = '';
       const fd = new FormData();
       session.files.forEach((f) => fd.append(tool.fieldName, f));
-      for (const [k, v] of Object.entries(session.values)) fd.append(k, v);
+      for (const [k, v] of Object.entries(values)) fd.append(k, v);
       prog.set({ stepText: `Etapa 1 de ${total}`, text: 'Enviando arquivo…', percent: 0 });
       started = await xhrPost(tool.endpoint, fd,
         (p) => prog.set({ stepText: `Etapa 1 de ${total}`, text: 'Enviando arquivo…', percent: p }),
@@ -215,6 +274,12 @@ function showResult(tool, job, ui) {
     if (saved > 0) stats.push(['Economia', `${saved}%`]);
   } else if (job.size_after != null) {
     stats.push(['Tamanho', fmtBytes(job.size_after)]);
+  }
+  if (job.width_before != null && job.width_after != null) {
+    const before = `${job.width_before}×${job.height_before}`;
+    const after = `${job.width_after}×${job.height_after}`;
+    if (before === after) stats.push(['Resolução', after]);
+    else stats.push(['Resolução original', before], ['Resolução final', after]);
   }
 
   const displayName = job.title || job.filename;
