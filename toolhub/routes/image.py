@@ -24,14 +24,17 @@ def image_convert():
     try:
         quality = max(1, min(100, int(request.form.get("quality", 80))))
         max_width = int(request.form.get("max_width") or 0)
+        target_height = int(request.form.get("target_height") or 0)
     except ValueError:
-        return error_response("Qualidade ou largura inválida.")
+        return error_response("Qualidade, largura ou resolução inválida.")
     if max_width < 0 or max_width > 20000:
         return error_response("A largura máxima deve estar entre 1 e 20000 pixels.")
+    if target_height < 0 or target_height > 20000:
+        return error_response("A resolução-alvo deve estar entre 1 e 20000 pixels.")
     try:
         path, stem, ext = save_upload(file, uuid.uuid4().hex[:8], IMAGE_INPUT_EXTS)
     except UserError as e:
         return error_response(str(e))
     job_id = create_job("image-convert")
-    run_job(job_id, work_image_convert, path, stem, ext, fmt, quality, max_width)
+    run_job(job_id, work_image_convert, path, stem, ext, fmt, quality, max_width, target_height)
     return jsonify({"job_id": job_id}), 202
