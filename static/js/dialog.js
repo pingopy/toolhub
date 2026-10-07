@@ -4,6 +4,7 @@ import { AppError, GENERIC_MESSAGE, friendly } from './errors.js';
 import { addHistory } from './history.js';
 import { readImageSize, resolutionOptions } from './imageInfo.js';
 import { progressUI } from './progress.js';
+import { renderSuggestions } from './suggestions.js';
 import { $, el, ext, fmtBytes, icon, refreshIcons } from './utils.js';
 
 const dialog = $('#tool-dialog');
@@ -25,7 +26,7 @@ export function openTool(tool) {
   iconHost.replaceWith(icon(tool.icon));
   dialog.querySelector('.sheet-title > i, .sheet-title > svg').id = 'dialog-icon';
   buildToolUI(tool);
-  dialog.showModal();
+  if (!dialog.open) dialog.showModal();
   refreshIcons();
 }
 
@@ -294,13 +295,17 @@ function showResult(tool, job, ui) {
   }
 
   const displayName = job.title || job.filename;
-  resultBox.replaceChildren(el('div', { class: 'result', role: 'status' },
-    el('div', { class: 'result-head' }, icon('circle-check'), 'Pronto! Seu arquivo está disponível.'),
-    el('p', { class: 'result-file', text: displayName }),
-    stats.length && el('div', { class: 'result-stats' }, stats.map(([k, v]) => el('span', {}, el('strong', { text: v }), k))),
-    el('div', { class: 'form-actions' },
-      el('a', { class: 'btn btn-primary', href: job.download_url, download: '' }, icon('download'), 'Baixar arquivo'),
-      el('button', { type: 'button', class: 'btn btn-secondary', onclick: () => { resultBox.hidden = true; buildToolUI(tool); } }, 'Processar outro'))));
+  const suggestions = renderSuggestions(tool.id, (next) => { resultBox.hidden = true; openTool(next); });
+
+  resultBox.replaceChildren(
+    el('div', { class: 'result', role: 'status' },
+      el('div', { class: 'result-head' }, icon('circle-check'), 'Pronto! Seu arquivo está disponível.'),
+      el('p', { class: 'result-file', text: displayName }),
+      stats.length && el('div', { class: 'result-stats' }, stats.map(([k, v]) => el('span', {}, el('strong', { text: v }), k))),
+      el('div', { class: 'form-actions' },
+        el('a', { class: 'btn btn-primary', href: job.download_url, download: '' }, icon('download'), 'Baixar arquivo'),
+        el('button', { type: 'button', class: 'btn btn-secondary', onclick: () => { resultBox.hidden = true; buildToolUI(tool); } }, 'Processar outro'))),
+    suggestions);
   resultBox.hidden = false;
   refreshIcons();
 

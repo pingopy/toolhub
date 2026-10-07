@@ -1,0 +1,73 @@
+.suggestions {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid color-mix(in oklab, currentColor 14%, transparent);
+}
+
+.suggestions-title {
+  font-size: 0.875rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+  opacity: 0.75;
+}
+
+.suggestion-grid {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0;
+  margin: 0;
+}
+
+.suggestion-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 112px;
+  aspect-ratio: 1 / 1;
+  padding: 12px;
+  text-align: center;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in oklab, currentColor 20%, transparent);
+  border-radius: 16px;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.suggestion-btn svg,
+.suggestion-btn i {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+}
+
+.suggestion-btn:hover {
+  background: color-mix(in oklab, currentColor 7%, transparent);
+  border-color: color-mix(in oklab, currentColor 35%, transparent);
+}
+
+.suggestion-btn:active {
+  transform: scale(0.97);
+}
+
+.suggestion-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+@media (max-width: 420px) {
+  .suggestion-btn { width: calc(50% - 6px); }
+  .suggestion-grid { gap: 12px; }
+  .suggestion-grid > li { display: contents; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .suggestion-btn { transition: none; }
+}
