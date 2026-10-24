@@ -184,6 +184,7 @@ function buildPdfSizeField(f, session) {
   });
   const output = el('output', { for: id });
   const scale = el('div', { class: 'size-scale' }, el('span'), el('span'));
+  scale.style.cssText = 'display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums';
   const hint = el('span', { class: 'hint' });
   const paint = () => {
     const info = session.pdfInfo;
@@ -191,7 +192,7 @@ function buildPdfSizeField(f, session) {
       control.disabled = true;
       scale.hidden = true;
       output.textContent = 'Analisando…';
-      hint.textContent = 'Lendo as imagens do PDF para calcular o menor tamanho possível.';
+      hint.textContent = 'Calculando até onde o PDF pode diminuir. Isso pode levar alguns segundos.';
       return;
     }
     if (session.pdfError) {
@@ -208,7 +209,7 @@ function buildPdfSizeField(f, session) {
       scale.hidden = true;
       output.textContent = info ? fmtBytes(info.size) : '';
       hint.textContent = info
-        ? 'Este PDF não tem imagens grandes para reduzir. O texto já está compactado e a ferramenta não vai piorar a leitura.'
+        ? 'Não foi possível reduzir este PDF. Se o Ghostscript não estiver instalado, a ferramenta não consegue baixar a qualidade.'
         : 'Selecione um PDF para ver até onde ele pode diminuir.';
       return;
     }
@@ -220,7 +221,7 @@ function buildPdfSizeField(f, session) {
     control.setAttribute('aria-valuetext', fmtBytes(estimate));
     scale.firstChild.textContent = fmtBytes(info.size);
     scale.lastChild.textContent = fmtBytes(info.min_size);
-    hint.textContent = 'À esquerda, o tamanho atual. À direita, o menor tamanho sem borrar o texto. O número do meio é uma estimativa.';
+    hint.textContent = 'À esquerda, o tamanho atual. À direita, o menor tamanho possível. Para chegar nele, a qualidade pode cair.';
   };
   control.addEventListener('input', () => {
     session.values[f.name] = control.value;
