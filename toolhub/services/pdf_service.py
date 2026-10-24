@@ -30,7 +30,6 @@ STEPS = (
     (32, 680),
     (26, 560),
 )
-# dpi alto primeiro: resolução baixa é o que deixa a letra com cara de negrito.
 RASTER_LADDER = (
     (180, 75),
     (170, 68),
@@ -233,7 +232,6 @@ def _gs_run(src, dest, dpi, quality):
 
 
 def _raster_pdf(src, dest, dpi, quality):
-    """Regrava as páginas como imagem, sem descer da resolução que engrossa a letra."""
     binary = _gs_bin()
     if not binary:
         return False
@@ -275,6 +273,29 @@ def _probe(path, writer, *args):
     return None
 
 
+def _lossless_size(path):
+    """Menor tamanho sem regravar imagens."""
+    size = os.path.getsize(path)
+    fd, dest = tempfile.mkstemp(suffix=".pdf")
+    os.close(fd)
+    try:
+        import pikepdf
+        with _open(path) as pdf:
+            save_args = {
+                "compress_streams": True,
+                "object_stream_mode": pikepdf.ObjectStreamMode.generate,
+            }
+            try:
+                pdf.save(dest, recompress_flate=True, **save_args)
+            except TypeError:
+                pdf.save(dest, **save_args)
+        return min(size, os.path.getsize(dest))
+    except Exception:
+        return size
+    finally:
+        remove_quietly(dest)
+
+
 def measure(path):
     """Menor tamanho sem usar a resolução que engrossa as letras."""
     quality, max_side = STEPS[-1]
@@ -285,9 +306,11 @@ def measure(path):
             probed = _probe(path, writer, *args)
             if probed:
                 min_size = min(min_size, probed)
+    safe_size = min(size, max(min_size, _lossless_size(path)))
     return {
         "size": size,
         "min_size": min_size,
+        "safe_size": safe_size,
         "can_reduce": (size - min_size) >= max(50_000, int(size * MIN_SAVINGS_RATIO)),
     }
 

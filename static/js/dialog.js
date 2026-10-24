@@ -176,6 +176,13 @@ function estimatedPdfSize(info, ratio) {
   return Math.round(info.size - (info.size - info.min_size) * t);
 }
 
+function safeRatio(info) {
+  const span = info.size - info.min_size;
+  if (!info.safe_size || span <= 0) return 0;
+  const safe = Math.min(info.size, Math.max(info.min_size, info.safe_size));
+  return (info.size - safe) / span * 100;
+}
+
 function buildPdfSizeField(f, session) {
   const id = `f-${++fieldSeq}`;
   const control = el('input', {
@@ -183,21 +190,31 @@ function buildPdfSizeField(f, session) {
     'aria-valuemin': '0', 'aria-valuemax': '100',
   });
   const output = el('output', { for: id });
+  const meter = el('div');
+  meter.style.cssText = 'position:relative';
+  const tick = el('span', { 'aria-hidden': 'true' });
+  tick.style.cssText = 'position:absolute;top:1.05rem;width:2px;height:0.85rem;background:var(--color-text);transform:translateX(-50%);pointer-events:none';
+  const mark = el('span', { text: 'sem perda' });
+  mark.style.cssText = 'position:absolute;top:-0.15rem;transform:translateX(-50%);font-size:0.75rem;font-weight:700;color:var(--color-text-muted);pointer-events:none;white-space:nowrap';
+  meter.append(control, tick, mark);
   const scale = el('div', { class: 'size-scale' }, el('span'), el('span'));
   scale.style.cssText = 'display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums';
   const hint = el('span', { class: 'hint' });
+  const hideLimit = () => { tick.hidden = true; mark.hidden = true; output.style.color = ''; };
   const paint = () => {
     const info = session.pdfInfo;
     if (session.analyzing) {
       control.disabled = true;
       scale.hidden = true;
+      hideLimit();
       output.textContent = 'Analisando…';
-      hint.textContent = 'Calculando até onde o PDF pode diminuir. Isso pode levar alguns segundos.';
+      hint.textContent = 'Calculando até onde o PDF pode diminuir sem perder qualidade.';
       return;
     }
     if (session.pdfError) {
       control.disabled = true;
       scale.hidden = true;
+      hideLimit();
       output.textContent = '';
       hint.textContent = session.pdfError;
       return;
@@ -207,6 +224,7 @@ function buildPdfSizeField(f, session) {
       control.value = '0';
       session.values[f.name] = '0';
       scale.hidden = true;
+      hideLimit();
       output.textContent = info ? fmtBytes(info.size) : '';
       hint.textContent = info
         ? 'Não foi possível reduzir este PDF. Se o Ghostscript não estiver instalado, a ferramenta não consegue baixar a qualidade.'
@@ -216,12 +234,21 @@ function buildPdfSizeField(f, session) {
     scale.hidden = false;
     control.disabled = false;
     const estimate = estimatedPdfSize(info, control.value);
+    const limit = safeRatio(info);
+    const past = Number(control.value) > limit + 0.5 && info.safe_size > info.min_size;
     session.values[f.name] = control.value;
     output.textContent = `cerca de ${fmtBytes(estimate)}`;
+    output.style.color = past ? 'var(--color-warning, #964219)' : '';
     control.setAttribute('aria-valuetext', fmtBytes(estimate));
     scale.firstChild.textContent = fmtBytes(info.size);
     scale.lastChild.textContent = fmtBytes(info.min_size);
-    hint.textContent = 'À esquerda, o tamanho atual. À direita, o menor tamanho possível. Para chegar nele, a qualidade pode cair.';
+    tick.hidden = false;
+    mark.hidden = false;
+    tick.style.left = `${limit}%`;
+    mark.style.left = `${Math.min(88, Math.max(12, limit))}%`;
+    hint.textContent = past
+      ? `Passou de ${fmtBytes(info.safe_size)}. Abaixo disso a imagem pode perder qualidade.`
+      : `Até ${fmtBytes(info.safe_size)} a imagem não muda. Depois da marca “sem perda”, a qualidade pode cair.`;
   };
   control.addEventListener('input', () => {
     session.values[f.name] = control.value;
@@ -231,7 +258,7 @@ function buildPdfSizeField(f, session) {
   paint();
   return el('div', { class: 'field' },
     el('label', { for: id }, f.label, output),
-    control,
+    meter,
     scale,
     hint);
 }
