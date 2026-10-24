@@ -1,12 +1,14 @@
 """Compactar e mesclar PDFs.
 
-A compactação só mexe nas imagens grandes. Texto, fontes e vetores permanecem
-como estão, para a leitura não ficar borrada. O piso é JPEG 50 e 1700 px no lado
-maior, próximo de 150 dpi numa página A4.
+Só as imagens grandes são regravadas. Texto e vetores permanecem nítidos.
+O medidor escolhe um tamanho alvo. A ferramenta começa leve e reforça até
+caber nesse alvo, ou até o piso (JPEG 26 e 560 px; com Ghostscript, 60 dpi).
 """
 import io
 import os
 import shutil
+import subprocess
+import tempfile
 import uuid
 
 from toolhub.config import DOWNLOAD_DIR
@@ -17,6 +19,18 @@ from toolhub.storage import download_url_for, remove_quietly
 MIN_PIXELS = 40_000
 MIN_SAVINGS_RATIO = 0.03
 UNCHANGED = "Não foi possível reduzir sem perder qualidade. O arquivo original foi mantido."
+# Da esquerda do medidor para a direita: mais redução, imagens menores.
+STEPS = (
+    (86, 2600),
+    (76, 1900),
+    (66, 1500),
+    (56, 1200),
+    (46, 980),
+    (38, 800),
+    (32, 680),
+    (26, 560),
+)
+GS_STEPS = ((140, 55), (110, 45), (90, 38), (72, 32), (60, 28))
 
 
 def _clamp_ratio(raw):
@@ -27,12 +41,17 @@ def _clamp_ratio(raw):
     return max(0, min(100, ratio))
 
 
-def profile(ratio):
-    """0 mantém as imagens. 100 usa o menor tamanho ainda legível."""
-    t = _clamp_ratio(ratio) / 100
-    quality = round(88 - t * 38)
-    max_side = round(2800 - t * 1100)
-    return quality, max_side
+def _fmt(n):
+    if n >= 1024 * 1024:
+        value = n / (1024 * 1024)
+        return f"{value:.1f} MB" if value < 10 else f"{value:.0f} MB"
+    if n >= 1024:
+        return f"{n / 1024:.0f} KB"
+    return f"{n} B"
+
+
+def _gs_bin():
+    return shutil.which("gs") or shutil.which("gswin64c") or shutil.which("gswin32c")
 
 
 def _open(path):
@@ -89,8 +108,6 @@ def _raw_len(image):
 def _eligible(image):
     image = _stream(image)
     try:
-        if image.get("/SMask") is not None or image.get("/Mask") is not None:
-            return False
         if image.get("/ImageMask"):
             return False
         if int(image.get("/BitsPerComponent", 8) or 8) < 8:
@@ -121,7 +138,7 @@ def _prepare(image, max_side):
 
 def _jpeg(pil, quality):
     buf = io.BytesIO()
-    pil.save(buf, format="JPEG", quality=quality, optimize=True)
+    pil.save(buf, format="JPEG", quality=int(quality), optimize=True)
     return buf.getvalue()
 
 
@@ -134,15 +151,13 @@ def _replace(image, data, pil):
     image.Height = pil.height
     image.BitsPerComponent = 8
     image.ColorSpace = pikepdf.Name("/DeviceGray" if pil.mode == "L" else "/DeviceRGB")
-    for key in ("/DecodeParms", "/Decode"):
+    for key in ("/DecodeParms", "/Decode", "/SMask", "/Mask"):
         if key in image:
             del image[key]
 
 
-def measure(path, ratio=100):
-    """Tamanho atual e menor tamanho estimado no perfil pedido."""
+def _pillow_savings(path, quality, max_side):
     size = os.path.getsize(path)
-    quality, max_side = profile(ratio)
     savings = 0
     with _open(path) as pdf:
         for image in _images(pdf):
@@ -160,68 +175,151 @@ def measure(path, ratio=100):
             new_len = len(_jpeg(pil, quality))
             if new_len < raw:
                 savings += raw - new_len
+    return size, savings
+
+
+def _gs_run(src, dest, dpi, quality):
+    binary = _gs_bin()
+    if not binary:
+        return False
+    cmd = [
+        binary, "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.4",
+        "-dNOPAUSE", "-dQUIET", "-dBATCH", "-dSAFER",
+        "-dDetectDuplicateImages=true", "-dCompressFonts=true", "-dSubsetFonts=true",
+        "-dDownsampleColorImages=true", "-dDownsampleGrayImages=true", "-dDownsampleMonoImages=true",
+        "-dColorImageDownsampleType=/Bicubic", "-dGrayImageDownsampleType=/Bicubic",
+        "-dMonoImageDownsampleType=/Subsample",
+        "-dColorImageDownsampleThreshold=1.0", "-dGrayImageDownsampleThreshold=1.0",
+        "-dMonoImageDownsampleThreshold=1.0",
+        f"-dColorImageResolution={int(dpi)}", f"-dGrayImageResolution={int(dpi)}",
+        f"-dMonoImageResolution={min(300, int(dpi) * 2)}",
+        "-dAutoFilterColorImages=false", "-dColorImageFilter=/DCTEncode",
+        "-dAutoFilterGrayImages=false", "-dGrayImageFilter=/DCTEncode",
+        f"-dJPEGQ={int(quality)}", f"-sOutputFile={dest}", src,
+    ]
+    try:
+        done = subprocess.run(cmd, capture_output=True, timeout=180, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0 and os.path.isfile(dest) and os.path.getsize(dest) > 0
+
+
+def measure(path):
+    """Tamanho atual e menor tamanho no piso mais forte."""
+    quality, max_side = STEPS[-1]
+    size, savings = _pillow_savings(path, quality, max_side)
+    min_size = max(1, size - savings)
+    if _gs_bin() and size <= 80 * 1024 * 1024:
+        fd, probe = tempfile.mkstemp(suffix=".pdf")
+        os.close(fd)
+        try:
+            if _gs_run(path, probe, GS_STEPS[-1][0], GS_STEPS[-1][1]):
+                min_size = min(min_size, os.path.getsize(probe))
+        finally:
+            remove_quietly(probe)
     return {
         "size": size,
-        "min_size": max(1, size - savings),
-        "can_reduce": savings >= max(50_000, int(size * MIN_SAVINGS_RATIO)),
+        "min_size": min_size,
+        "can_reduce": (size - min_size) >= max(50_000, int(size * MIN_SAVINGS_RATIO)),
     }
 
 
 def analyze_pdf(path):
-    return measure(path, 100)
+    return measure(path)
+
+
+def _save_pillow(src, dest, quality, max_side):
+    import pikepdf
+
+    with _open(src) as pdf:
+        for image in _images(pdf):
+            if not _eligible(image):
+                continue
+            raw = _raw_len(image)
+            try:
+                pil = _prepare(image, max_side)
+            except Exception:
+                continue
+            if pil is None or raw <= 0:
+                continue
+            data = _jpeg(pil, quality)
+            if len(data) < raw:
+                _replace(image, data, pil)
+        pdf.save(dest, compress_streams=True, object_stream_mode=pikepdf.ObjectStreamMode.generate)
+    return os.path.getsize(dest)
+
+
+def _keep_if_better(attempt, best_path, best_size):
+    size = os.path.getsize(attempt)
+    if best_size is None or size < best_size:
+        shutil.move(attempt, best_path)
+        return size
+    remove_quietly(attempt)
+    return best_size
 
 
 def work_pdf_compress(job_id, input_path, stem, ratio=40):
-    import pikepdf
-
     ratio = _clamp_ratio(ratio)
-    update_job(job_id, stage="Lendo PDF", progress=10)
+    update_job(job_id, stage="Lendo PDF", progress=8)
     size_before = os.path.getsize(input_path)
     output_name = f"{uuid.uuid4().hex[:8]}_{stem}_compactado.pdf"
     output_path = os.path.join(DOWNLOAD_DIR, output_name)
+    attempt_path = output_path + ".try"
     note = ""
+    best_size = None
     try:
-        quality, max_side = profile(ratio)
-        with _open(input_path) as pdf:
-            images = [image for image in _images(pdf) if _eligible(image)] if ratio else []
-            total = max(1, len(images))
-            for index, image in enumerate(images, start=1):
+        info = measure(input_path)
+        target = size_before if ratio == 0 else round(
+            size_before - (size_before - info["min_size"]) * (ratio / 100)
+        )
+        target = max(info["min_size"], min(size_before, target))
+        if ratio > 0:
+            for index, (quality, max_side) in enumerate(STEPS, start=1):
                 update_job(
-                    job_id, stage="Compactando imagens",
-                    progress=15 + int(index / total * 65),
-                    detail=f"Imagem {index} de {len(images)}",
+                    job_id, stage="Ajustando para o tamanho pedido",
+                    progress=12 + int(index / (len(STEPS) + len(GS_STEPS)) * 70),
+                    detail=f"Buscando cerca de {_fmt(target)}",
                 )
-                raw = _raw_len(image)
                 try:
-                    pil = _prepare(image, max_side)
+                    _save_pillow(input_path, attempt_path, quality, max_side)
                 except Exception:
+                    remove_quietly(attempt_path)
                     continue
-                if pil is None or raw <= 0:
+                best_size = _keep_if_better(attempt_path, output_path, best_size)
+                if best_size <= target:
+                    break
+        if ratio > 0 and (best_size is None or best_size > target) and _gs_bin():
+            for index, (dpi, quality) in enumerate(GS_STEPS, start=1):
+                update_job(
+                    job_id, stage="Reforçando a compactação",
+                    progress=80 + int(index / len(GS_STEPS) * 12),
+                    detail=f"Buscando cerca de {_fmt(target)}",
+                )
+                if not _gs_run(input_path, attempt_path, dpi, quality):
+                    remove_quietly(attempt_path)
                     continue
-                data = _jpeg(pil, quality)
-                if len(data) < int(raw * 0.97):
-                    _replace(image, data, pil)
-            update_job(job_id, stage="Gerando PDF", progress=88, detail="")
-            pdf.save(
-                output_path, compress_streams=True,
-                object_stream_mode=pikepdf.ObjectStreamMode.generate,
-            )
-        size_after = os.path.getsize(output_path)
-        if size_after >= size_before:
+                best_size = _keep_if_better(attempt_path, output_path, best_size)
+                if best_size <= target:
+                    break
+        if best_size is None or best_size >= size_before:
             remove_quietly(output_path)
             shutil.copy2(input_path, output_path)
-            size_after = os.path.getsize(output_path)
+            best_size = os.path.getsize(output_path)
             note = UNCHANGED
+        elif best_size > target:
+            extra = "" if _gs_bin() else " Para chegar mais perto, instale o Ghostscript no servidor."
+            note = f"O menor arquivo ficou em {_fmt(best_size)}, acima dos {_fmt(target)} pedidos.{extra}"
+        update_job(job_id, stage="Gerando PDF", progress=96, detail="")
     except Exception:
-        remove_quietly(output_path)
+        remove_quietly(output_path, attempt_path)
         raise
     finally:
-        remove_quietly(input_path)
+        remove_quietly(input_path, attempt_path)
     result = {
         "filename": output_name,
         "download_url": download_url_for(output_name),
         "size_before": size_before,
-        "size_after": size_after,
+        "size_after": best_size,
     }
     if note:
         result["note"] = note
