@@ -1,7 +1,7 @@
 """Compactar e mesclar PDFs.
 
-O medidor escolhe um tamanho alvo. A ferramenta procura o resultado mais próximo
-desse alvo, sem reduzir além do necessário.
+O medidor escolhe um tamanho alvo. A redução mexe nas imagens e preserva as
+fontes. A página só vira imagem se o texto nítido ainda ficar bem acima do alvo.
 """
 import io
 import os
@@ -17,8 +17,10 @@ from toolhub.storage import download_url_for, remove_quietly
 
 MIN_PIXELS = 40_000
 MIN_SAVINGS_RATIO = 0.03
+VECTOR_SLACK = 1.22
 UNCHANGED = "Não foi possível reduzir sem perder qualidade. O arquivo original foi mantido."
-RASTER_NOTE = "A qualidade das páginas foi reduzida para chegar perto do tamanho pedido."
+RASTER_NOTE = "Para chegar mais perto do tamanho, as páginas viraram imagem. As letras podem parecer mais grossas."
+SHARP_NOTE = "O texto foi mantido nítido. Chegar exatamente no tamanho pedido deixaria as letras com cara de negrito."
 STEPS = (
     (86, 2600),
     (76, 1900),
@@ -207,14 +209,14 @@ def _gs_run(src, dest, dpi, quality):
     cmd = [
         binary, "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.4",
         "-dNOPAUSE", "-dQUIET", "-dBATCH", "-dSAFER",
-        "-dDetectDuplicateImages=true", "-dCompressFonts=true", "-dSubsetFonts=true",
-        "-dDownsampleColorImages=true", "-dDownsampleGrayImages=true", "-dDownsampleMonoImages=true",
+        "-dDetectDuplicateImages=true",
+        "-dEmbedAllFonts=true", "-dSubsetFonts=true", "-dCompressFonts=true",
+        "-dDownsampleColorImages=true", "-dDownsampleGrayImages=true",
+        "-dDownsampleMonoImages=false",
         "-dColorImageDownsampleType=/Bicubic", "-dGrayImageDownsampleType=/Bicubic",
-        "-dMonoImageDownsampleType=/Subsample",
-        "-dColorImageDownsampleThreshold=1.0", "-dGrayImageDownsampleThreshold=1.0",
-        "-dMonoImageDownsampleThreshold=1.0",
+        "-dColorImageDownsampleThreshold=1.2", "-dGrayImageDownsampleThreshold=1.2",
         f"-dColorImageResolution={int(dpi)}", f"-dGrayImageResolution={int(dpi)}",
-        f"-dMonoImageResolution={min(300, int(dpi) * 2)}",
+        "-dMonoImageResolution=300",
         "-dAutoFilterColorImages=false", "-dColorImageFilter=/DCTEncode",
         "-dAutoFilterGrayImages=false", "-dGrayImageFilter=/DCTEncode",
         f"-dJPEGQ={int(quality)}", f"-sOutputFile={dest}", src,
@@ -223,7 +225,7 @@ def _gs_run(src, dest, dpi, quality):
 
 
 def _raster_pdf(src, dest, dpi, quality):
-    """Regrava as páginas como imagem. O texto deixa de ser vetorial."""
+    """Último recurso: regrava as páginas como imagem. As letras deixam de ser fonte."""
     binary = _gs_bin()
     if not binary:
         return False
@@ -233,7 +235,8 @@ def _raster_pdf(src, dest, dpi, quality):
         pattern = os.path.join(tmp, "p-%d.jpg")
         cmd = [
             binary, "-sDEVICE=jpeg", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-dQUIET",
-            f"-r{int(dpi)}", f"-dJPEGQ={int(quality)}", f"-sOutputFile={pattern}", src,
+            "-dTextAlphaBits=4", "-dGraphicsAlphaBits=4",
+            f"-r{int(dpi)}", f"-dJPEGQ={max(60, int(quality))}", f"-sOutputFile={pattern}", src,
         ]
         if not _run(cmd):
             return False
@@ -263,12 +266,12 @@ def _probe(path, writer, *args):
 
 
 def measure(path):
-    """Tamanho atual e menor tamanho, aceitando perda de qualidade."""
+    """Menor tamanho mantendo o texto como fonte, não como imagem."""
     quality, max_side = STEPS[-1]
     size, savings = _pillow_savings(path, quality, max_side)
     min_size = max(1, size - savings)
     if _gs_bin() and size <= 80 * 1024 * 1024:
-        probed = _probe(path, _raster_pdf, 36, 20)
+        probed = _probe(path, _gs_run, 72, 45)
         if probed:
             min_size = min(min_size, probed)
     return {
@@ -313,6 +316,10 @@ def _near(size, target):
     return size is not None and abs(size - target) / max(target, 1) <= 0.12
 
 
+def _fonts_are_enough(size, target):
+    return size is not None and size <= target * VECTOR_SLACK
+
+
 def _keep_closer(attempt, best_path, best_size, target):
     size = os.path.getsize(attempt)
     if _closer(size, best_size, target):
@@ -323,11 +330,10 @@ def _keep_closer(attempt, best_path, best_size, target):
 
 
 def _quality_for(dpi):
-    return max(30, min(85, int(24 + dpi * 0.3)))
+    return max(40, min(85, int(32 + dpi * 0.25)))
 
 
-def _search_dpi(job_id, src, attempt, output, target, runner, stage, best_size):
-    low, high = 72, 240
+def _search_dpi(job_id, src, attempt, output, target, runner, stage, best_size, low, high, quality_fn):
     for step in range(6):
         if low > high:
             break
@@ -336,7 +342,7 @@ def _search_dpi(job_id, src, attempt, output, target, runner, stage, best_size):
             job_id, stage=stage, progress=28 + step * 10,
             detail=f"Buscando cerca de {_fmt(target)}",
         )
-        if not runner(src, attempt, dpi, _quality_for(dpi)):
+        if not runner(src, attempt, dpi, quality_fn(dpi)):
             remove_quietly(attempt)
             high = dpi - 12
             continue
@@ -389,15 +395,16 @@ def work_pdf_compress(job_id, input_path, stem, ratio=40):
                 previous = best_size
                 best_size = _search_dpi(
                     job_id, input_path, attempt_path, output_path, target,
-                    _gs_run, "Ajustando a resolução", best_size,
+                    _gs_run, "Ajustando as imagens", best_size, 72, 220, _quality_for,
                 )
                 if best_size != previous:
                     best_kind = "gs"
-            if not _near(best_size, target) and _gs_bin():
+            if not _fonts_are_enough(best_size, target) and _gs_bin():
                 previous = best_size
                 best_size = _search_dpi(
                     job_id, input_path, attempt_path, output_path, target,
-                    _raster_pdf, "Reduzindo a qualidade", best_size,
+                    _raster_pdf, "Reduzindo a qualidade", best_size, 150, 220,
+                    lambda dpi: max(62, _quality_for(dpi)),
                 )
                 if best_size != previous:
                     best_kind = "raster"
@@ -408,11 +415,8 @@ def work_pdf_compress(job_id, input_path, stem, ratio=40):
             note = UNCHANGED if _gs_bin() else UNCHANGED + " O Ghostscript não foi encontrado."
         elif best_kind == "raster":
             note = RASTER_NOTE
-        if best_size and target and best_size < target * 0.85 and best_size < size_before:
-            note = f"Ficou em {_fmt(best_size)}, abaixo dos {_fmt(target)} pedidos. O ajuste mais leve ainda ficava grande demais."
-        elif best_size and target and best_size > target * 1.12 and best_size < size_before:
-            extra = "" if _gs_bin() else " O Ghostscript não foi encontrado no Windows."
-            note = f"O arquivo ficou em {_fmt(best_size)}, acima dos {_fmt(target)} pedidos.{extra}"
+        elif best_size > target * 1.08:
+            note = f"Ficou em {_fmt(best_size)}. {SHARP_NOTE}"
         update_job(job_id, stage="Gerando PDF", progress=96, detail="")
     except Exception:
         remove_quietly(output_path, attempt_path)
