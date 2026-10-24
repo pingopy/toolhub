@@ -7,10 +7,27 @@ from toolhub.config import PDF_INPUT_EXTS
 from toolhub.errors import UserError
 from toolhub.jobs import create_job, run_job
 from toolhub.responses import error_response
-from toolhub.services.pdf_service import work_pdf_compress, work_pdf_merge
+from toolhub.services.pdf_service import analyze_pdf, work_pdf_compress, work_pdf_merge
 from toolhub.storage import remove_quietly, save_upload
 
 bp = Blueprint("pdf", __name__)
+
+
+@bp.route("/pdf/analyze", methods=["POST"])
+def pdf_analyze():
+    file = request.files.get("file")
+    if not file:
+        return error_response("Nenhum arquivo foi enviado.")
+    path = None
+    try:
+        path, _, _ = save_upload(file, uuid.uuid4().hex[:8], PDF_INPUT_EXTS)
+        return jsonify(analyze_pdf(path))
+    except UserError as exc:
+        return error_response(str(exc))
+    except Exception:
+        return error_response("Não foi possível ler este PDF.")
+    finally:
+        remove_quietly(path)
 
 
 @bp.route("/pdf/compress", methods=["POST"])
@@ -18,13 +35,16 @@ def pdf_compress():
     file = request.files.get("file")
     if not file:
         return error_response("Nenhum arquivo foi enviado.")
-    uid = uuid.uuid4().hex[:8]
     try:
-        path, stem, _ = save_upload(file, uid, PDF_INPUT_EXTS)
-    except UserError as e:
-        return error_response(str(e))
+        ratio = max(0, min(100, int(float(request.form.get("target_ratio", 40)))))
+    except (TypeError, ValueError):
+        return error_response("O tamanho desejado é inválido.")
+    try:
+        path, stem, _ = save_upload(file, uuid.uuid4().hex[:8], PDF_INPUT_EXTS)
+    except UserError as exc:
+        return error_response(str(exc))
     job_id = create_job("pdf-compress")
-    run_job(job_id, work_pdf_compress, path, stem)
+    run_job(job_id, work_pdf_compress, path, stem, ratio)
     return jsonify({"job_id": job_id}), 202
 
 
@@ -35,12 +55,12 @@ def pdf_merge():
         return error_response("Envie pelo menos 2 arquivos PDF para mesclar.")
     paths = []
     try:
-        for f in files:
-            path, _, _ = save_upload(f, uuid.uuid4().hex[:6], PDF_INPUT_EXTS)
+        for item in files:
+            path, _, _ = save_upload(item, uuid.uuid4().hex[:6], PDF_INPUT_EXTS)
             paths.append(path)
-    except UserError as e:
+    except UserError as exc:
         remove_quietly(*paths)
-        return error_response(str(e))
+        return error_response(str(exc))
     job_id = create_job("pdf-merge")
     run_job(job_id, work_pdf_merge, paths)
     return jsonify({"job_id": job_id}), 202
