@@ -1,7 +1,7 @@
 """Compactar e mesclar PDFs.
 
-O medidor escolhe um tamanho alvo. A ferramenta tenta primeiro reduzir só as
-imagens. Se isso não chegar no alvo, regrava as páginas com qualidade menor.
+O medidor escolhe um tamanho alvo. A ferramenta procura o resultado mais próximo
+desse alvo, sem reduzir além do necessário.
 """
 import io
 import os
@@ -18,7 +18,7 @@ from toolhub.storage import download_url_for, remove_quietly
 MIN_PIXELS = 40_000
 MIN_SAVINGS_RATIO = 0.03
 UNCHANGED = "Não foi possível reduzir sem perder qualidade. O arquivo original foi mantido."
-RASTER_NOTE = "A qualidade das páginas foi reduzida para chegar no tamanho pedido."
+RASTER_NOTE = "A qualidade das páginas foi reduzida para chegar perto do tamanho pedido."
 STEPS = (
     (86, 2600),
     (76, 1900),
@@ -29,8 +29,6 @@ STEPS = (
     (32, 680),
     (26, 560),
 )
-GS_STEPS = ((140, 55), (110, 45), (90, 38), (72, 32), (60, 28), (50, 24), (36, 20))
-RASTER_STEPS = ((110, 45), (72, 34), (50, 26), (36, 20))
 
 
 def _clamp_ratio(raw):
@@ -270,10 +268,9 @@ def measure(path):
     size, savings = _pillow_savings(path, quality, max_side)
     min_size = max(1, size - savings)
     if _gs_bin() and size <= 80 * 1024 * 1024:
-        for writer, args in ((_gs_run, GS_STEPS[-1]), (_raster_pdf, RASTER_STEPS[-1])):
-            probed = _probe(path, writer, *args)
-            if probed:
-                min_size = min(min_size, probed)
+        probed = _probe(path, _raster_pdf, 36, 20)
+        if probed:
+            min_size = min(min_size, probed)
     return {
         "size": size,
         "min_size": min_size,
@@ -306,12 +303,51 @@ def _save_pillow(src, dest, quality, max_side):
     return os.path.getsize(dest)
 
 
-def _keep_if_better(attempt, best_path, best_size):
+def _closer(size, best, target):
+    if best is None:
+        return True
+    return abs(size - target) < abs(best - target)
+
+
+def _near(size, target):
+    return size is not None and abs(size - target) / max(target, 1) <= 0.12
+
+
+def _keep_closer(attempt, best_path, best_size, target):
     size = os.path.getsize(attempt)
-    if best_size is None or size < best_size:
+    if _closer(size, best_size, target):
         shutil.move(attempt, best_path)
         return size
     remove_quietly(attempt)
+    return best_size
+
+
+def _quality_for(dpi):
+    return max(30, min(85, int(24 + dpi * 0.3)))
+
+
+def _search_dpi(job_id, src, attempt, output, target, runner, stage, best_size):
+    low, high = 72, 240
+    for step in range(6):
+        if low > high:
+            break
+        dpi = (low + high) // 2
+        update_job(
+            job_id, stage=stage, progress=28 + step * 10,
+            detail=f"Buscando cerca de {_fmt(target)}",
+        )
+        if not runner(src, attempt, dpi, _quality_for(dpi)):
+            remove_quietly(attempt)
+            high = dpi - 12
+            continue
+        size = os.path.getsize(attempt)
+        best_size = _keep_closer(attempt, output, best_size, target)
+        if _near(size, target):
+            break
+        if size > target:
+            high = dpi - 12
+        else:
+            low = dpi + 12
     return best_size
 
 
@@ -324,7 +360,7 @@ def work_pdf_compress(job_id, input_path, stem, ratio=40):
     attempt_path = output_path + ".try"
     note = ""
     best_size = None
-    used_raster = False
+    best_kind = ""
     try:
         info = measure(input_path)
         target = size_before if ratio == 0 else round(
@@ -332,13 +368,10 @@ def work_pdf_compress(job_id, input_path, stem, ratio=40):
         )
         target = max(info["min_size"], min(size_before, target))
         if ratio > 0:
-            total = len(STEPS) + len(GS_STEPS) + len(RASTER_STEPS)
-            done = 0
-            for quality, max_side in STEPS:
-                done += 1
+            for index, (quality, max_side) in enumerate(STEPS, start=1):
                 update_job(
                     job_id, stage="Ajustando para o tamanho pedido",
-                    progress=12 + int(done / total * 78),
+                    progress=10 + int(index / len(STEPS) * 18),
                     detail=f"Buscando cerca de {_fmt(target)}",
                 )
                 try:
@@ -346,48 +379,40 @@ def work_pdf_compress(job_id, input_path, stem, ratio=40):
                 except Exception:
                     remove_quietly(attempt_path)
                     continue
-                best_size = _keep_if_better(attempt_path, output_path, best_size)
-                if best_size <= target:
+                previous = best_size
+                best_size = _keep_closer(attempt_path, output_path, best_size, target)
+                if best_size != previous:
+                    best_kind = "pillow"
+                if _near(best_size, target):
                     break
-            if best_size is None or best_size > target:
-                for dpi, quality in GS_STEPS:
-                    done += 1
-                    update_job(
-                        job_id, stage="Reforçando a compactação",
-                        progress=12 + int(done / total * 78),
-                        detail=f"Buscando cerca de {_fmt(target)}",
-                    )
-                    if not _gs_run(input_path, attempt_path, dpi, quality):
-                        remove_quietly(attempt_path)
-                        continue
-                    best_size = _keep_if_better(attempt_path, output_path, best_size)
-                    if best_size <= target:
-                        break
-            if best_size is None or best_size > target:
-                for dpi, quality in RASTER_STEPS:
-                    done += 1
-                    update_job(
-                        job_id, stage="Reduzindo a qualidade",
-                        progress=12 + int(done / total * 78),
-                        detail=f"Buscando cerca de {_fmt(target)}",
-                    )
-                    if not _raster_pdf(input_path, attempt_path, dpi, quality):
-                        remove_quietly(attempt_path)
-                        continue
-                    best_size = _keep_if_better(attempt_path, output_path, best_size)
-                    used_raster = True
-                    if best_size <= target:
-                        break
+            if not _near(best_size, target) and _gs_bin():
+                previous = best_size
+                best_size = _search_dpi(
+                    job_id, input_path, attempt_path, output_path, target,
+                    _gs_run, "Ajustando a resolução", best_size,
+                )
+                if best_size != previous:
+                    best_kind = "gs"
+            if not _near(best_size, target) and _gs_bin():
+                previous = best_size
+                best_size = _search_dpi(
+                    job_id, input_path, attempt_path, output_path, target,
+                    _raster_pdf, "Reduzindo a qualidade", best_size,
+                )
+                if best_size != previous:
+                    best_kind = "raster"
         if best_size is None or best_size >= size_before:
             remove_quietly(output_path)
             shutil.copy2(input_path, output_path)
             best_size = os.path.getsize(output_path)
             note = UNCHANGED if _gs_bin() else UNCHANGED + " O Ghostscript não foi encontrado."
-        elif used_raster and best_size <= target:
+        elif best_kind == "raster":
             note = RASTER_NOTE
-        elif best_size > target:
+        if best_size and target and best_size < target * 0.85 and best_size < size_before:
+            note = f"Ficou em {_fmt(best_size)}, abaixo dos {_fmt(target)} pedidos. O ajuste mais leve ainda ficava grande demais."
+        elif best_size and target and best_size > target * 1.12 and best_size < size_before:
             extra = "" if _gs_bin() else " O Ghostscript não foi encontrado no Windows."
-            note = f"O menor arquivo ficou em {_fmt(best_size)}, acima dos {_fmt(target)} pedidos.{extra}"
+            note = f"O arquivo ficou em {_fmt(best_size)}, acima dos {_fmt(target)} pedidos.{extra}"
         update_job(job_id, stage="Gerando PDF", progress=96, detail="")
     except Exception:
         remove_quietly(output_path, attempt_path)
