@@ -23,11 +23,14 @@ const OUTPUT_NAME_FIELD = {
 
 export const TOOLS = [
   {
-    id: 'pdf-compress', category: 'pdf', input: 'file', icon: 'file-down',
-    title: 'Compactar PDF', desc: 'Reduz o tamanho do arquivo mantendo o conteúdo intacto.',
+    id: 'pdf-compress', category: 'pdf', input: 'file', icon: 'file-down', probe: 'pdf',
+    title: 'Compactar PDF', desc: 'Reduz o peso das imagens e mantém o texto nítido.',
     tags: ['reduzir', 'comprimir', 'tamanho', 'leve'],
     endpoint: '/pdf/compress', fieldName: 'file', exts: ['pdf'], multiple: false,
-    dropLabel: 'Arraste um PDF aqui', fields: [], submit: 'Compactar PDF',
+    dropLabel: 'Arraste um PDF aqui', submit: 'Compactar PDF',
+    fields: [
+      { name: 'target_ratio', label: 'Tamanho desejado', type: 'pdf-size', value: '40', needsFile: true },
+    ],
   },
   {
     id: 'pdf-merge', category: 'pdf', input: 'file', icon: 'files',

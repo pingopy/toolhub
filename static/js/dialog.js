@@ -31,7 +31,9 @@ export function openTool(tool) {
 
 function buildToolUI(tool) {
   dialogBody.replaceChildren();
-  const session = { files: [], values: {}, meta: null, refreshers: [] };
+  const session = {
+    files: [], values: {}, meta: null, pdfInfo: null, pdfError: null, analyzing: false, refreshers: [],
+  };
   for (const f of tool.fields) session.values[f.name] = f.value ?? '';
 
   const errorBox = el('div', { class: 'form-error', role: 'alert', hidden: true });
@@ -47,11 +49,29 @@ function buildToolUI(tool) {
   session.rerender = () => renderFileList(tool, session, fileListBox);
   session.onFilesChanged = async () => {
     session.meta = null;
+    session.pdfInfo = null;
+    session.pdfError = null;
+    session.analyzing = false;
     const file = session.files[0];
     session.refreshers.forEach((fn) => fn());
     if (tool.probe === 'image' && file) {
       const meta = await readImageSize(file).catch(() => null);
       if (session.files[0] === file) session.meta = meta;
+      session.refreshers.forEach((fn) => fn());
+    }
+    if (tool.probe === 'pdf' && file) {
+      session.analyzing = true;
+      session.refreshers.forEach((fn) => fn());
+      const fd = new FormData();
+      fd.append('file', file);
+      try {
+        const info = await xhrPost('/pdf/analyze', fd, () => {}, () => {});
+        if (session.files[0] === file) session.pdfInfo = info;
+      } catch (err) {
+        if (session.files[0] === file) session.pdfError = friendly(err);
+      } finally {
+        if (session.files[0] === file) session.analyzing = false;
+      }
       session.refreshers.forEach((fn) => fn());
     }
     session.rerender();
@@ -151,6 +171,98 @@ function renderFileList(tool, session, box) {
   refreshIcons();
 }
 
+function estimatedPdfSize(info, ratio) {
+  const t = Number(ratio) / 100;
+  return Math.round(info.size - (info.size - info.min_size) * t);
+}
+
+function safeRatio(info) {
+  const span = info.size - info.min_size;
+  if (!info.safe_size || span <= 0) return 0;
+  const safe = Math.min(info.size, Math.max(info.min_size, info.safe_size));
+  return (info.size - safe) / span * 100;
+}
+
+function buildPdfSizeField(f, session) {
+  const id = `f-${++fieldSeq}`;
+  const control = el('input', {
+    id, type: 'range', name: f.name, min: 0, max: 100, value: f.value,
+    'aria-valuemin': '0', 'aria-valuemax': '100',
+  });
+  const output = el('output', { for: id });
+  const meter = el('div');
+  meter.style.cssText = 'position:relative';
+  const tick = el('span', { 'aria-hidden': 'true' });
+  tick.style.cssText = 'position:absolute;top:1.05rem;width:2px;height:0.85rem;background:var(--color-text);transform:translateX(-50%);pointer-events:none';
+  const mark = el('span', { text: 'sem perda' });
+  mark.style.cssText = 'position:absolute;top:-0.15rem;transform:translateX(-50%);font-size:0.75rem;font-weight:700;color:var(--color-text-muted);pointer-events:none;white-space:nowrap';
+  meter.append(control, tick, mark);
+  const scale = el('div', { class: 'size-scale' }, el('span'), el('span'));
+  scale.style.cssText = 'display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums';
+  const hint = el('span', { class: 'hint' });
+  const hideLimit = () => { tick.hidden = true; mark.hidden = true; output.style.color = ''; };
+  const paint = () => {
+    const info = session.pdfInfo;
+    if (session.analyzing) {
+      control.disabled = true;
+      scale.hidden = true;
+      hideLimit();
+      output.textContent = 'Analisando…';
+      hint.textContent = 'Calculando até onde o PDF pode diminuir sem perder qualidade.';
+      return;
+    }
+    if (session.pdfError) {
+      control.disabled = true;
+      scale.hidden = true;
+      hideLimit();
+      output.textContent = '';
+      hint.textContent = session.pdfError;
+      return;
+    }
+    if (!info || !info.can_reduce) {
+      control.disabled = true;
+      control.value = '0';
+      session.values[f.name] = '0';
+      scale.hidden = true;
+      hideLimit();
+      output.textContent = info ? fmtBytes(info.size) : '';
+      hint.textContent = info
+        ? 'Não foi possível reduzir este PDF. Se o Ghostscript não estiver instalado, a ferramenta não consegue baixar a qualidade.'
+        : 'Selecione um PDF para ver até onde ele pode diminuir.';
+      return;
+    }
+    scale.hidden = false;
+    control.disabled = false;
+    const estimate = estimatedPdfSize(info, control.value);
+    const limit = safeRatio(info);
+    const past = Number(control.value) > limit + 0.5 && info.safe_size > info.min_size;
+    session.values[f.name] = control.value;
+    output.textContent = `cerca de ${fmtBytes(estimate)}`;
+    output.style.color = past ? 'var(--color-warning, #964219)' : '';
+    control.setAttribute('aria-valuetext', fmtBytes(estimate));
+    scale.firstChild.textContent = fmtBytes(info.size);
+    scale.lastChild.textContent = fmtBytes(info.min_size);
+    tick.hidden = false;
+    mark.hidden = false;
+    tick.style.left = `${limit}%`;
+    mark.style.left = `${Math.min(88, Math.max(12, limit))}%`;
+    hint.textContent = past
+      ? `Passou de ${fmtBytes(info.safe_size)}. Abaixo disso a imagem pode perder qualidade.`
+      : `Até ${fmtBytes(info.safe_size)} a imagem não muda. Depois da marca “sem perda”, a qualidade pode cair.`;
+  };
+  control.addEventListener('input', () => {
+    session.values[f.name] = control.value;
+    paint();
+  });
+  session.refreshers.push(paint);
+  paint();
+  return el('div', { class: 'field' },
+    el('label', { for: id }, f.label, output),
+    meter,
+    scale,
+    hint);
+}
+
 function buildResolutionField(f, session) {
   const id = `f-${++fieldSeq}`;
   const control = el('select', { id, name: f.name });
@@ -178,6 +290,7 @@ function buildResolutionField(f, session) {
 function buildField(f, session) {
   if (f.type === 'hidden') return null;
   if (f.type === 'resolution') return buildResolutionField(f, session);
+  if (f.type === 'pdf-size') return buildPdfSizeField(f, session);
   const id = `f-${++fieldSeq}`;
   let control;
   if (f.type === 'select') {
@@ -295,8 +408,9 @@ function showResult(tool, job, ui) {
 
   const displayName = job.title || job.filename;
   resultBox.replaceChildren(el('div', { class: 'result', role: 'status' },
-    el('div', { class: 'result-head' }, icon('circle-check'), 'Pronto! Seu arquivo está disponível.'),
+    el('div', { class: 'result-head' }, icon('circle-check'), job.note ? 'Processamento concluído.' : 'Pronto! Seu arquivo está disponível.'),
     el('p', { class: 'result-file', text: displayName }),
+    job.note && el('p', { class: 'result-note', text: job.note }),
     stats.length && el('div', { class: 'result-stats' }, stats.map(([k, v]) => el('span', {}, el('strong', { text: v }), k))),
     el('div', { class: 'form-actions' },
       el('a', { class: 'btn btn-primary', href: job.download_url, download: '' }, icon('download'), 'Baixar arquivo'),
