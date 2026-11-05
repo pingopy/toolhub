@@ -2,7 +2,7 @@
 
 
 def register_blueprints(app):
-    from toolhub.routes import api, image, pages, pdf, video, youtube
+    from toolhub.routes import api, image, pages, pdf, qr, video, youtube
 
-    for module in (pages, api, pdf, image, video, youtube):
+    for module in (pages, api, pdf, image, video, youtube, qr):
         app.register_blueprint(module.bp)
