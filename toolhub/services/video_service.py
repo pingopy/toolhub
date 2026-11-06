@@ -69,7 +69,7 @@ def run_ffmpeg(cmd, err_file, duration, job_id):
 
 
 def work_video_convert(job_id, input_path, stem, fmt):
-    output_name = f"{uuid.uuid4().hex[:8]}_{stem}.{fmt}"
+    output_name = f"{uuid.uuid4().hex}_{stem}.{fmt}"
     output_path = os.path.join(DOWNLOAD_DIR, output_name)
     try:
         size_before = os.path.getsize(input_path)
@@ -79,14 +79,12 @@ def work_video_convert(job_id, input_path, stem, fmt):
             cmd += ["-vn"]
         cmd.append(output_path)
         update_job(job_id, stage="Convertendo", progress=0 if duration else None)
-        try:
-            with tempfile.TemporaryFile() as err_file:
-                run_ffmpeg(cmd, err_file, duration, job_id)
-        except UserError as exc:
-            if str(exc) == "A conversão demorou demais e foi cancelada.":
-                remove_quietly(output_path)
-            raise
+        with tempfile.TemporaryFile() as err_file:
+            run_ffmpeg(cmd, err_file, duration, job_id)
         return {"filename": output_name, "download_url": download_url_for(output_name),
                 "size_before": size_before, "size_after": os.path.getsize(output_path)}
+    except Exception:
+        remove_quietly(output_path)
+        raise
     finally:
         remove_quietly(input_path)

@@ -1,10 +1,24 @@
 """Download de vídeo/áudio do YouTube com yt-dlp."""
+import logging
 import os
 import uuid
 
 from toolhub.config import COOKIES_PATH, DOWNLOAD_DIR
 from toolhub.jobs import update_job
-from toolhub.storage import download_url_for
+from toolhub.storage import download_url_for, remove_quietly
+
+log = logging.getLogger("toolhub")
+
+
+def cleanup_youtube_files(prefix):
+    """Remove somente arquivos com o prefixo exclusivo deste processamento."""
+    try:
+        with os.scandir(DOWNLOAD_DIR) as entries:
+            for entry in entries:
+                if entry.name.startswith(prefix) and entry.is_file(follow_symlinks=False):
+                    remove_quietly(entry.path)
+    except OSError:
+        log.warning("Não foi possível concluir a limpeza do YouTube: %s", prefix, exc_info=True)
 
 
 def work_youtube(job_id, url, fmt):
@@ -31,7 +45,8 @@ def work_youtube(job_id, url, fmt):
         if d["status"] == "started":
             update_job(job_id, stage="Finalizando arquivo", progress=94, detail="")
 
-    out_template = os.path.join(DOWNLOAD_DIR, f"yt_{uuid.uuid4().hex[:8]}_%(title).60s.%(ext)s")
+    prefix = f"yt_{uuid.uuid4().hex}_"
+    out_template = os.path.join(DOWNLOAD_DIR, prefix + "%(title).60s.%(ext)s")
     opts = {
         "outtmpl": out_template, "quiet": True, "no_warnings": True, "noprogress": True,
         "noplaylist": True, "progress_hooks": [hook], "postprocessor_hooks": [pp_hook],
@@ -48,14 +63,18 @@ def work_youtube(job_id, url, fmt):
         opts.update({"format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
                      "merge_output_format": "mp4"})
 
-    update_job(job_id, stage="Buscando informações do vídeo", progress=None)
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        downloads = info.get("requested_downloads") or []
-        filepath = downloads[0]["filepath"] if downloads else ydl.prepare_filename(info)
-        if fmt == "mp3":
-            filepath = os.path.splitext(filepath)[0] + ".mp3"
+    try:
+        update_job(job_id, stage="Buscando informações do vídeo", progress=None)
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=True)
+            downloads = info.get("requested_downloads") or []
+            filepath = downloads[0]["filepath"] if downloads else ydl.prepare_filename(info)
+            if fmt == "mp3":
+                filepath = os.path.splitext(filepath)[0] + ".mp3"
 
-    name = os.path.basename(filepath)
-    return {"filename": name, "download_url": download_url_for(name),
-            "title": info.get("title"), "size_after": os.path.getsize(filepath)}
+        name = os.path.basename(filepath)
+        return {"filename": name, "download_url": download_url_for(name),
+                "title": info.get("title"), "size_after": os.path.getsize(filepath)}
+    except Exception:
+        cleanup_youtube_files(prefix)
+        raise
