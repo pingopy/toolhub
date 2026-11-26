@@ -4,3 +4,5 @@ pypdf
 yt-dlp
 Pillow
 qrcode>=8.2,<9
+pdfminer.six
+reportlab
