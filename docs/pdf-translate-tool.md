@@ -1,0 +1,27 @@
+# Ferramenta "Traduzir PDF" (#22)
+
+Fluxo: o front envia o PDF para `POST /pdf/translate` com `file`, `source`, `target` e, opcionalmente, `output_name`. A rota valida os idiomas, salva o arquivo e cria um job; o front acompanha em `/api/jobs/<id>` (como nas outras ferramentas) e baixa o resultado.
+
+## Configuração
+
+- `NVIDIA_API_KEY`: chave da API da NVIDIA, lida do ambiente do servidor. Sem ela, o job termina com "A tradução não está configurada neste servidor.". Nunca commite a chave.
+- Limites em `toolhub/config.py`: `MAX_TRANSLATE_PAGES` (50) e `MAX_TRANSLATE_BYTES` (50 MB).
+
+## Comportamento
+
+- Só roda uma tradução por vez no servidor, porque a chave gratuita tem limite de requisições por minuto. As outras ficam em "Aguardando a vez".
+- O progresso mostra as etapas: leitura, espera, tradução (páginas com texto) e montagem do PDF.
+- PDFs protegidos por senha, sem texto selecionável (digitalizados) ou acima dos limites recebem uma mensagem clara. OCR não é suportado.
+- O resultado inclui uma observação: idiomas, aviso de que a tradução é automática e, se for o caso, páginas adicionadas e páginas sem reposicionamento.
+- A interface avisa que o texto do PDF é enviado à API gratuita da NVIDIA.
+
+## Idiomas
+
+A lista de códigos fica em `toolhub/nvidia_translate.py` (`LANGUAGES`). Os nomes em português estão em `LANGUAGE_NAMES` (`translate_service.py`) e em `static/js/tools.js`. Os três lugares precisam ter os mesmos códigos; um teste confere o do servidor.
+
+## Testes
+
+- `tests/test_translate_service.py`: serviço com tradutor e motor simulados.
+- `tests/test_pdf_translate_route.py`: rota e job com Flask, também simulados.
+
+Nenhum teste chama a NVIDIA de verdade.

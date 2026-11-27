@@ -14,6 +14,19 @@ export const INPUTS = [
 const VIDEO_EXTS = ['mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'wmv', 'm4v', 'mpg', 'mpeg', '3gp'];
 const IMAGE_EXTS = ['jpg', 'jpeg', 'png', 'webp'];
 
+// Mesmos códigos de toolhub/nvidia_translate.py (LANGUAGES); nomes em toolhub/services/translate_service.py.
+const TRANSLATE_LANGUAGES = [
+  ['en', 'Inglês'], ['cs', 'Tcheco'], ['da', 'Dinamarquês'], ['de', 'Alemão'], ['el', 'Grego'],
+  ['es-es', 'Espanhol (Espanha)'], ['es-us', 'Espanhol (América Latina)'], ['fi', 'Finlandês'],
+  ['fr', 'Francês'], ['hu', 'Húngaro'], ['it', 'Italiano'], ['lt', 'Lituano'], ['lv', 'Letão'],
+  ['nl', 'Holandês'], ['no', 'Norueguês'], ['pl', 'Polonês'], ['pt-pt', 'Português (Portugal)'],
+  ['pt-br', 'Português (Brasil)'], ['ro', 'Romeno'], ['ru', 'Russo'], ['sk', 'Eslovaco'],
+  ['sv', 'Sueco'], ['zh-cn', 'Chinês (simplificado)'], ['zh-tw', 'Chinês (tradicional)'],
+  ['ja', 'Japonês'], ['hi', 'Hindi'], ['ko', 'Coreano'], ['et', 'Estoniano'], ['sl', 'Esloveno'],
+  ['bg', 'Búlgaro'], ['uk', 'Ucraniano'], ['hr', 'Croata'], ['ar', 'Árabe'], ['vi', 'Vietnamita'],
+  ['tr', 'Turco'], ['id', 'Indonésio'], ['th', 'Tailandês'],
+].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+
 const OUTPUT_NAME_FIELD = {
   name: 'output_name', label: 'Nome do arquivo final', type: 'text', value: '',
   placeholder: 'Opcional — sem isso, usa o nome original', maxlength: 100,
@@ -38,6 +51,21 @@ export const TOOLS = [
     tags: ['unir', 'juntar', 'combinar', 'merge'],
     endpoint: '/pdf/merge', fieldName: 'files', exts: ['pdf'], multiple: true, minFiles: 2,
     dropLabel: 'Arraste 2 ou mais PDFs aqui', fields: [], submit: 'Mesclar PDFs',
+  },
+  {
+    id: 'pdf-translate', category: 'pdf', input: 'file', icon: 'languages',
+    title: 'Traduzir PDF', desc: 'Traduz o texto do PDF mantendo cores, tabelas e a posição dos elementos.',
+    tags: ['traduzir', 'tradução', 'idioma', 'inglês', 'português', 'língua'],
+    endpoint: '/pdf/translate', fieldName: 'file', exts: ['pdf'], multiple: false,
+    dropLabel: 'Arraste um PDF aqui', submit: 'Traduzir PDF',
+    fields: [
+      { name: 'source', label: 'Idioma do PDF', type: 'select', value: 'en', options: TRANSLATE_LANGUAGES },
+      { name: 'target', label: 'Traduzir para', type: 'select', value: 'pt-br', options: TRANSLATE_LANGUAGES,
+        hint: 'O texto do PDF é enviado à API gratuita da NVIDIA, que tem limite de uso. Funciona com PDFs de texto selecionável, até 50 páginas e 50 MB. Revise o resultado.' },
+      { name: 'output_name', label: 'Nome do arquivo final', type: 'text', value: '',
+        placeholder: 'Opcional — sem isso, usa o nome original e o idioma', maxlength: 100,
+        hint: 'Escreva só o nome, sem a extensão.', needsFile: true },
+    ],
   },
   {
     id: 'youtube', category: 'video', input: 'link', icon: 'youtube',

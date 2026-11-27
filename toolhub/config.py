@@ -14,6 +14,10 @@ MAX_CONTENT_LENGTH = 2 * 1024 * 1024 * 1024  # 2 GB
 FILE_TTL_SECONDS = 2 * 60 * 60  # precisa bater com FILE_TTL_MS do front
 CONVERT_TIMEOUT_SECONDS = 30 * 60
 
+# Traduzir PDF usa a API gratuita da NVIDIA (limite de requisições por minuto)
+MAX_TRANSLATE_PAGES = 50
+MAX_TRANSLATE_BYTES = 50 * 1024 * 1024  # 50 MB
+
 VIDEO_FORMATS = {"mp4", "webm", "avi", "mov", "mkv", "mp3"}
 IMAGE_FORMATS = {"jpg", "png", "webp", "original"}
 YT_FORMATS = {"mp4", "mp3"}
