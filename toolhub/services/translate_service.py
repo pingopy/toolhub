@@ -10,6 +10,7 @@ import uuid
 
 from pypdf import PdfReader
 
+from toolhub import pdf_fonts
 from toolhub.config import DOWNLOAD_DIR, MAX_TRANSLATE_BYTES, MAX_TRANSLATE_PAGES
 from toolhub.errors import UserError
 from toolhub.jobs import update_job
@@ -50,6 +51,9 @@ def validate_languages(source, target):
         raise UserError("Idioma não suportado. Escolha um idioma da lista.")
     if src == dst:
         raise UserError("O idioma de origem e o de destino são iguais.")
+    if dst in pdf_fonts.UNSUPPORTED_TARGETS:
+        raise UserError("Ainda não é possível traduzir PDFs para esse idioma: árabe, hindi e tailandês "
+                        "precisam de recursos de escrita que a ferramenta não tem.")
     return src, dst
 
 
@@ -84,6 +88,9 @@ def build_note(source, target, report):
     if report.get("unsafe"):
         note += (f" {len(report['unsafe'])} página(s) tem recursos gráficos que não pudemos reposicionar, "
                  "então o texto foi trocado sem mover os blocos.")
+    if target in pdf_fonts.CJK_FONTS:
+        note += (" As letras asiáticas usam a fonte do leitor de PDF. Se aparecerem quadrados, "
+                 "abra o arquivo no Chrome, no Edge ou no Adobe Reader.")
     return note
 
 
@@ -99,6 +106,10 @@ def work_pdf_translate(job_id, input_path, stem, source, target, output_stem):
         if not any(page["blocks"] for page in blocks):
             raise UserError("Este PDF não tem texto selecionável (parece digitalizado). "
                             "A tradução de PDFs digitalizados ainda não é suportada.")
+        try:
+            font_for = pdf_fonts.font_map(target)
+        except pdf_fonts.FontUnavailable as exc:
+            raise UserError(str(exc))
         update_job(job_id, stage="Aguardando a vez", progress=3,
                    detail="Outra tradução está em andamento.")
         with TRANSLATION_SLOT:
@@ -113,7 +124,7 @@ def work_pdf_translate(job_id, input_path, stem, source, target, output_stem):
                 translator.prepare_pages([[b["text"] for b in page["blocks"]] for page in blocks],
                                          progress=progress)
                 update_job(job_id, stage="Montando o PDF traduzido", progress=92, detail="")
-                report = layout.translate_pdf(input_path, output_path, translator)
+                report = layout.translate_pdf(input_path, output_path, translator, font_for=font_for)
             except TranslationError as exc:
                 log.error("Tradução falhou no job %s: %s", job_id, exc)
                 raise UserError(translation_message(exc))

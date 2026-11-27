@@ -14,10 +14,10 @@ from pdfminer.high_level import extract_pages
 from pdfminer.layout import LAParams, LTChar, LTTextBox, LTTextLine
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import ArrayObject, DecodedStreamObject, NameObject
-from reportlab.lib.utils import simpleSplit
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 
+from toolhub.pdf_fonts import split_lines
 from toolhub.pdf_overlay import _font, _rgb
 
 HEADER_BAND = 0.06
@@ -194,7 +194,7 @@ def available_width(e, els, W):
 def fit_text(text, b, width, avail):
     font, size = b["font"], b["size"]
     if b["nlines"] > 1:
-        return simpleSplit(text, font, size, width), size, "wrap"
+        return split_lines(text, font, size, width), size, "wrap"
     if stringWidth(text, font, size) <= avail:
         return [text], size, "same"
     s = size
@@ -202,7 +202,7 @@ def fit_text(text, b, width, avail):
         s -= 0.25
         if stringWidth(text, font, s) <= avail:
             return [text], s, "shrunk"
-    return simpleSplit(text, font, size, avail), size, "wrap"
+    return split_lines(text, font, size, avail), size, "wrap"
 
 
 def renumber(text, src_no, src_total, new_no, new_total):
@@ -328,8 +328,12 @@ def typical_gap(body):
     return statistics.median(gaps) if gaps else 12.0
 
 
-def translate_pdf(src, dst, translate):
+def translate_pdf(src, dst, translate, font_for=None):
     blocks = read_blocks(src)
+    if font_for:
+        for info in blocks:
+            for b in info["blocks"]:
+                b["font"] = font_for(b["font"])
     reader, writer = PdfReader(src), PdfWriter()
     n = len(blocks)
     clones = [writer.add_page(reader.pages[i]) for i in range(n)]

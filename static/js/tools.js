@@ -27,6 +27,10 @@ const TRANSLATE_LANGUAGES = [
   ['tr', 'Turco'], ['id', 'Indonésio'], ['th', 'Tailandês'],
 ].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
 
+// Árabe, hindi e tailandês só servem como idioma do PDF: ainda não dá para escrever neles (UNSUPPORTED_TARGETS em toolhub/pdf_fonts.py).
+const UNSUPPORTED_TARGETS = ['ar', 'hi', 'th'];
+const TRANSLATE_TARGETS = TRANSLATE_LANGUAGES.filter(([code]) => !UNSUPPORTED_TARGETS.includes(code));
+
 const OUTPUT_NAME_FIELD = {
   name: 'output_name', label: 'Nome do arquivo final', type: 'text', value: '',
   placeholder: 'Opcional — sem isso, usa o nome original', maxlength: 100,
@@ -60,8 +64,8 @@ export const TOOLS = [
     dropLabel: 'Arraste um PDF aqui', submit: 'Traduzir PDF',
     fields: [
       { name: 'source', label: 'Idioma do PDF', type: 'select', value: 'en', options: TRANSLATE_LANGUAGES },
-      { name: 'target', label: 'Traduzir para', type: 'select', value: 'pt-br', options: TRANSLATE_LANGUAGES,
-        hint: 'O texto do PDF é enviado à API gratuita da NVIDIA, que tem limite de uso. Funciona com PDFs de texto selecionável, até 50 páginas e 50 MB. Revise o resultado.' },
+      { name: 'target', label: 'Traduzir para', type: 'select', value: 'pt-br', options: TRANSLATE_TARGETS,
+        hint: 'O texto do PDF é enviado à API gratuita da NVIDIA, que tem limite de uso. Funciona com PDFs de texto selecionável, até 50 páginas e 50 MB. Árabe, hindi e tailandês ainda não estão disponíveis como destino. Revise o resultado.' },
       { name: 'output_name', label: 'Nome do arquivo final', type: 'text', value: '',
         placeholder: 'Opcional — sem isso, usa o nome original e o idioma', maxlength: 100,
         hint: 'Escreva só o nome, sem a extensão.', needsFile: true },

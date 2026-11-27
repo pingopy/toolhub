@@ -29,7 +29,7 @@ class FakeLayout:
         return [{"blocks": [{"text": "Hello"}]}]
 
     @staticmethod
-    def translate_pdf(src, dst, translate):
+    def translate_pdf(src, dst, translate, font_for=None):
         with open(dst, "wb") as f:
             f.write(b"%PDF-fake " + translate("Hello").encode())
         return {"pages_added": 0, "unsafe": {}}
@@ -95,8 +95,8 @@ class TranslateRouteTests(unittest.TestCase):
         self.assertEqual(job["title"], "meu_arquivo.pdf")
 
     def test_rejects_invalid_requests_without_leaving_uploads(self):
-        cases = [self.upload(target="xx"), self.upload(target="en", source="en"), self.upload(name="doc.txt"),
-                 self.post(file=None)]
+        cases = [self.upload(target="xx"), self.upload(target="en", source="en"), self.upload(target="ar"),
+                 self.upload(name="doc.txt"), self.post(file=None)]
         for response in cases:
             self.assertEqual(response.status_code, 400)
             self.assertIn("error", response.get_json())

@@ -1,4 +1,3 @@
-import io
 import os
 import tempfile
 import threading
@@ -8,7 +7,7 @@ from unittest import mock
 from pypdf import PdfWriter
 from reportlab.pdfgen import canvas
 
-from toolhub import jobs, storage
+from toolhub import jobs, pdf_fonts, storage
 from toolhub.errors import UserError
 from toolhub.nvidia_translate import LANGUAGES, TranslationError, TranslationLimitError
 from toolhub.services import translate_service as service
@@ -18,8 +17,10 @@ class FakeTranslator:
     error = None
     gate = None
     entered = None
+    prepared = 0
 
     def prepare_pages(self, pages, progress=None):
+        FakeTranslator.prepared += 1
         if FakeTranslator.entered:
             FakeTranslator.entered.set()
         if FakeTranslator.gate:
@@ -37,13 +38,15 @@ class FakeTranslator:
 class FakeLayout:
     blocks = [{"blocks": [{"text": "Hello"}]}]
     fail_after_write = False
+    font_for = "unset"
 
     @staticmethod
     def read_blocks(path):
         return FakeLayout.blocks
 
     @staticmethod
-    def translate_pdf(src, dst, translate):
+    def translate_pdf(src, dst, translate, font_for=None):
+        FakeLayout.font_for = font_for
         with open(dst, "wb") as f:
             f.write(b"%PDF-fake " + translate("Hello").encode())
         if FakeLayout.fail_after_write:
@@ -74,8 +77,10 @@ class ServiceTests(unittest.TestCase):
         os.makedirs(self.up)
         os.makedirs(self.down)
         FakeTranslator.error = FakeTranslator.gate = FakeTranslator.entered = None
+        FakeTranslator.prepared = 0
         FakeLayout.blocks = [{"blocks": [{"text": "Hello"}]}]
         FakeLayout.fail_after_write = False
+        FakeLayout.font_for = "unset"
         for patcher in (mock.patch.object(storage, "UPLOAD_DIR", self.up),
                         mock.patch.object(storage, "DOWNLOAD_DIR", self.down),
                         mock.patch.object(service, "DOWNLOAD_DIR", self.down),
@@ -114,6 +119,22 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(stages[-1], "Montando o PDF traduzido")
         percents = [c["progress"] for c in calls if "progress" in c]
         self.assertEqual(percents, sorted(percents))
+
+    def test_latin_target_keeps_standard_fonts(self):
+        self.run_work(self.make_input())
+        self.assertIsNone(FakeLayout.font_for)
+
+    def test_cjk_target_gets_a_cjk_font_and_a_note(self):
+        _, result = self.run_work(self.make_input(), target="ja")
+        self.assertEqual(FakeLayout.font_for("Helvetica-Bold"), "HeiseiKakuGo-W5")
+        self.assertIn("fonte do leitor", result["note"])
+
+    def test_missing_unicode_font_fails_before_translating(self):
+        with mock.patch.object(pdf_fonts, "find_unicode_family", lambda: None):
+            with self.assertRaisesRegex(UserError, "fonte"):
+                self.run_work(self.make_input(), target="pl")
+        self.assertEqual(FakeTranslator.prepared, 0)
+        self.assertEqual(os.listdir(self.down), [])
 
     def test_rejects_too_many_pages_and_cleans_up(self):
         path = self.make_input(pages=3)
@@ -183,11 +204,21 @@ class LanguageTests(unittest.TestCase):
     def test_every_supported_language_has_a_display_name(self):
         self.assertEqual(set(service.LANGUAGE_NAMES), set(LANGUAGES))
 
+    def test_font_groups_only_name_supported_languages(self):
+        groups = pdf_fonts.UNICODE_TARGETS | set(pdf_fonts.CJK_FONTS) | pdf_fonts.UNSUPPORTED_TARGETS
+        self.assertLessEqual(groups, set(LANGUAGES))
+
     def test_validate_languages(self):
         self.assertEqual(service.validate_languages("EN", "pt_BR"), ("en", "pt-br"))
         for source, target in (("en", "en"), ("xx", "pt-br"), ("", "pt-br"), (None, None)):
             with self.assertRaises(UserError):
                 service.validate_languages(source, target)
+
+    def test_rejects_targets_that_need_complex_scripts(self):
+        for target in ("ar", "hi", "th"):
+            with self.assertRaisesRegex(UserError, "Ainda não"):
+                service.validate_languages("en", target)
+        self.assertEqual(service.validate_languages("ar", "en"), ("ar", "en"))
 
 
 if __name__ == "__main__":
