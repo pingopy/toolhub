@@ -1,4 +1,5 @@
 """Geração local de QR Code estático para texto UTF-8 ou URL, simples ou personalizado."""
+import io
 import os
 import uuid
 
@@ -9,11 +10,11 @@ from toolhub.qr_style import save_image
 from toolhub.storage import clean_output_stem, download_url_for, remove_quietly
 
 
-def work_qr_generate(job_id, text, fmt, output_name, style=None, warnings=()):
+def build_qr(text, style=None):
+    """Monta a matriz do QR Code. Com logo usa a correção de erro máxima (H)."""
     import qrcode
     from qrcode.exceptions import DataOverflowError
 
-    update_job(job_id, stage="Gerando QR Code", progress=20)
     with_logo = style is not None and style.logo is not None
     qr = qrcode.QRCode(
         version=None,
@@ -28,6 +29,19 @@ def work_qr_generate(job_id, text, fmt, output_name, style=None, warnings=()):
         if with_logo:
             raise UserError("Com logo, o QR Code comporta menos texto. Reduza o texto ou remova o logo.") from exc
         raise UserError("O conteúdo excede a capacidade do QR Code. Reduza o texto.") from exc
+    return qr
+
+
+def render_qr_bytes(text, fmt, style=None):
+    """Gera o QR Code em memória, sem gravar arquivo (usado na pré-visualização)."""
+    buffer = io.BytesIO()
+    save_image(build_qr(text, style), style, fmt, buffer)
+    return buffer.getvalue()
+
+
+def work_qr_generate(job_id, text, fmt, output_name, style=None, warnings=()):
+    update_job(job_id, stage="Gerando QR Code", progress=20)
+    qr = build_qr(text, style)
     stem = clean_output_stem(output_name, "qr-code", strip_exts=("png", "svg"))
     title = f"{stem}.{fmt}"
     filename = f"{uuid.uuid4().hex}_{title}"

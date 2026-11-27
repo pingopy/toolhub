@@ -1,0 +1,25 @@
+/* Editor de personalização do QR Code: popup retangular com opções à esquerda e pré-visualização à direita. */
+.sheet.sheet-wide { width: min(62rem, calc(100% - var(--space-8))); max-height: min(92dvh, 46rem); }
+.qr-editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--space-6); align-items: start; }
+.qr-editor-controls { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.qr-editor-side { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.qr-editor-side h3 { font-size: var(--text-base); font-weight: 700; }
+.qr-preview { display: grid; place-items: center; aspect-ratio: 1; width: 100%; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: #fff; }
+.qr-preview img { display: block; width: 100%; height: 100%; object-fit: contain; transition: opacity 150ms var(--ease); }
+.qr-preview[aria-busy="true"] img { opacity: 0.45; }
+.qr-color-row { display: flex; flex-wrap: wrap; gap: var(--space-6); }
+.qr-color-row input[type="color"] { width: 4rem; height: 2.75rem; padding: 2px; cursor: pointer; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-2); }
+.qr-presets { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.qr-label { font-size: var(--text-sm); font-weight: 700; }
+.qr-logo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.qr-note { font-size: var(--text-sm); color: var(--color-text-muted); }
+.qr-note-error { color: var(--color-error); }
+.qr-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); margin-top: var(--space-4); }
+.qr-editor-side .qr-actions { margin-top: var(--space-2); }
+
+@media (max-width: 720px) {
+  .sheet.sheet-wide { width: 100%; }
+  .qr-editor { grid-template-columns: 1fr; gap: var(--space-4); }
+  .qr-editor-side { order: -1; z-index: 1; padding-bottom: var(--space-2); background: var(--color-surface); }
+  .qr-preview { aspect-ratio: auto; height: 32dvh; }
+}
