@@ -5,18 +5,23 @@ O par de idiomas vai na mensagem de sistema (ex.: "en-de"); a mensagem do usuari
 Pares sem ingles passam pelo ingles (origem->en->destino). A chave vem de NVIDIA_API_KEY.
 Em lote, cada bloco vai numa tag <n>texto</n>: no teste em tempo real foi o unico formato em que
 o modelo devolveu todos os blocos (marcadores [[n]], linhas simples e "n." devolveram so o primeiro).
+As paginas sao enviadas em paralelo (padrao: 4 chamadas simultaneas), com um limitador de ritmo
+compartilhado. No teste em tempo real cada chamada levou de 13 a 18 s, quase todo de latencia.
 Usa a API gratuita da NVIDIA (teste/prototipagem): sujeita a limite de requisicoes e aos termos dela.
 """
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 BASE_URL = "https://integrate.api.nvidia.com/v1"
 MODEL = "nvidia/riva-translate-4b-instruct-v2"
 MAX_OUTPUT_TOKENS = 4096
+DEFAULT_WORKERS = 4
 LANGUAGES = {
     "en": "English", "cs": "Czech", "da": "Danish", "de": "German", "el": "Greek",
     "es-es": "Spanish (Spain)", "es-us": "Spanish (Latin America)", "fi": "Finnish", "fr": "French",
@@ -81,14 +86,15 @@ def parse_batch(output, count):
 
 class NvidiaTranslator:
     def __init__(self, src, dst, api_key=None, *, post=_urllib_post, sleep=time.sleep, clock=time.monotonic,
-                 rpm=30, max_chars_request=2000, max_items_request=40, max_total_chars=150000, retries=4):
+                 rpm=30, max_chars_request=2000, max_items_request=40, max_total_chars=150000, retries=4,
+                 workers=DEFAULT_WORKERS):
         self.hops = route(src, dst)
         self.api_key = api_key
         self.post, self.sleep, self.clock = post, sleep, clock
         self.interval = 60.0 / rpm
         self.max_chars, self.max_items = max_chars_request, max_items_request
-        self.max_total, self.retries = max_total_chars, retries
-        self.cache, self._last = {}, None
+        self.max_total, self.retries, self.workers = max_total_chars, retries, max(1, workers)
+        self.cache, self._lock, self._next_slot = {}, threading.Lock(), 0.0
         self.requests = self.chars = self.truncated = 0
         self.prompt_tokens = self.completion_tokens = 0
 
@@ -97,23 +103,58 @@ class NvidiaTranslator:
             self.prepare([text])
         return self.cache.get(text, text)
 
-    def prepare(self, texts):
+    def _todo(self, texts, seen):
         todo = []
         for text in texts:
-            if text not in self.cache and text not in todo:
-                if self.hops and any(ch.isalpha() for ch in text):
-                    todo.append(text)
-                else:
-                    self.cache[text] = text
-        if not todo:
-            return
-        self.chars += sum(len(t) for t in todo)
-        if self.chars > self.max_total:
-            raise TranslationLimitError("limite de caracteres por documento excedido")
+            if text in self.cache or text in seen:
+                continue
+            if self.hops and any(ch.isalpha() for ch in text):
+                todo.append(text)
+                seen.add(text)
+            else:
+                self.cache[text] = text
+        return todo
+
+    def _charge(self, todos):
+        with self._lock:
+            self.chars += sum(len(t) for todo in todos for t in todo)
+            if self.chars > self.max_total:
+                raise TranslationLimitError("limite de caracteres por documento excedido")
+
+    def _translate_list(self, todo):
         current = todo
         for a, b in self.hops:
             current = self._hop(current, a, b)
-        self.cache.update(zip(todo, current))
+        return current
+
+    def prepare(self, texts):
+        todo = self._todo(texts, set())
+        if todo:
+            self._charge([todo])
+            self.cache.update(zip(todo, self._translate_list(todo)))
+
+    def prepare_pages(self, pages, progress=None):
+        """Traduz uma chamada por pagina, em paralelo. Texto repetido vai so na primeira pagina."""
+        seen = set()
+        todos = [t for t in (self._todo(page, seen) for page in pages) if t]
+        if not todos:
+            return
+        self._charge(todos)
+        done = 0
+        with ThreadPoolExecutor(max_workers=self.workers) as pool:
+            futures = {pool.submit(self._translate_list, todo): todo for todo in todos}
+            try:
+                for future in as_completed(futures):
+                    result = future.result()
+                    with self._lock:
+                        self.cache.update(zip(futures[future], result))
+                    done += 1
+                    if progress:
+                        progress(done, len(todos))
+            except BaseException:
+                for future in futures:
+                    future.cancel()
+                raise
 
     def _hop(self, texts, a, b):
         out, chunk, size = [], [], 0
@@ -131,7 +172,8 @@ class NvidiaTranslator:
         if len(items) == 1:
             content, finish = self._chat(a, b, items[0])
             if finish == "length":
-                self.truncated += 1
+                with self._lock:
+                    self.truncated += 1
             return [content.strip() or items[0]]
         content, finish = self._chat(a, b, build_batch(items))
         parsed = None if finish == "length" else parse_batch(content, len(items))
@@ -139,6 +181,15 @@ class NvidiaTranslator:
             return parsed
         mid = len(items) // 2
         return self._batch(items[:mid], a, b) + self._batch(items[mid:], a, b)
+
+    def _wait_turn(self):
+        with self._lock:
+            now = self.clock()
+            slot = max(now, self._next_slot)
+            self._next_slot = slot + self.interval
+            self.requests += 1
+        if slot > now:
+            self.sleep(slot - now)
 
     def _chat(self, a, b, user):
         key = self.api_key or os.environ.get("NVIDIA_API_KEY")
@@ -150,23 +201,20 @@ class NvidiaTranslator:
                                 {"role": "user", "content": user}]}
         headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json", "Accept": "application/json"}
         for attempt in range(self.retries + 1):
-            if self._last is not None:
-                wait = self.interval - (self.clock() - self._last)
-                if wait > 0:
-                    self.sleep(wait)
-            self._last = self.clock()
-            self.requests += 1
+            self._wait_turn()
             status, response_headers, body = self.post(BASE_URL + "/chat/completions", headers, payload)
             if status == 200:
                 try:
                     data = json.loads(body)
                     choice = data["choices"][0]
                     usage = data.get("usage") or {}
-                    self.prompt_tokens += usage.get("prompt_tokens", 0)
-                    self.completion_tokens += usage.get("completion_tokens", 0)
-                    return choice["message"]["content"], choice.get("finish_reason")
+                    content, finish = choice["message"]["content"], choice.get("finish_reason")
                 except (ValueError, KeyError, IndexError, TypeError):
                     raise TranslationError("resposta invalida da NVIDIA")
+                with self._lock:
+                    self.prompt_tokens += usage.get("prompt_tokens", 0)
+                    self.completion_tokens += usage.get("completion_tokens", 0)
+                return content, finish
             if status in (401, 403):
                 raise TranslationError("chave da NVIDIA recusada (%d)" % status)
             if status in (0, 429, 500, 502, 503, 504) and attempt < self.retries:
@@ -177,9 +225,9 @@ class NvidiaTranslator:
         raise TranslationError("falha na NVIDIA")
 
 
-def translate_document(src, dst, translator, layout=None):
+def translate_document(src, dst, translator, layout=None, progress=None):
     if layout is None:
         from toolhub import pdf_layout as layout
-    for page in layout.read_blocks(src):
-        translator.prepare([block["text"] for block in page["blocks"]])
+    pages = layout.read_blocks(src)
+    translator.prepare_pages([[block["text"] for block in page["blocks"]] for page in pages], progress=progress)
     return layout.translate_pdf(src, dst, translator)

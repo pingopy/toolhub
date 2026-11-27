@@ -1,39 +1,56 @@
 import json
+import threading
+import time
 import unittest
 
 from toolhub import nvidia_translate as nt
 
 
 class FakeApi:
-    def __init__(self, drop_tags=False, fail_first=0, status=429, truncate_over=None, one_line=False, first_only=False):
+    def __init__(self, drop_tags=False, fail_first=0, status=429, truncate_over=None, one_line=False,
+                 first_only=False, delay=0.0, fail_when=None):
         self.calls, self.drop_tags, self.fail_first, self.status = [], drop_tags, fail_first, status
         self.truncate_over, self.one_line, self.first_only = truncate_over, one_line, first_only
+        self.delay, self.fail_when = delay, fail_when
+        self.lock, self.inflight, self.max_inflight = threading.Lock(), 0, 0
 
     def __call__(self, url, headers, payload):
         system, user = payload["messages"][0]["content"], payload["messages"][1]["content"]
-        self.calls.append((system, user))
-        if self.fail_first:
-            self.fail_first -= 1
-            return self.status, {"Retry-After": "1"}, "{}"
-        target = system[3:] if system.startswith("en-") else "en"
-        finish = "stop"
-        if nt.TAG.search(user):
-            count = len(nt.TAG.findall(user))
-            if self.truncate_over and count > self.truncate_over:
-                text, finish = "<1><%s>cortado</1>" % target, "length"
-            elif self.drop_tags and count > 2:
-                text = " ".join(nt.TAG.sub(lambda m: m.group(2), user).split())
-            elif self.first_only:
-                text = "<1><%s>%s</1>" % (target, nt.TAG.search(user).group(2))
+        with self.lock:
+            self.calls.append((system, user))
+            self.inflight += 1
+            self.max_inflight = max(self.max_inflight, self.inflight)
+            fail = self.fail_first > 0
+            self.fail_first -= 1 if fail else 0
+        try:
+            if self.delay:
+                time.sleep(self.delay)
+            if fail:
+                return self.status, {"Retry-After": "1"}, "{}"
+            if self.fail_when and self.fail_when in user:
+                return 500, {}, "{}"
+            target = system[3:] if system.startswith("en-") else "en"
+            finish = "stop"
+            if nt.TAG.search(user):
+                count = len(nt.TAG.findall(user))
+                if self.truncate_over and count > self.truncate_over:
+                    text, finish = "<1><%s>cortado</1>" % target, "length"
+                elif self.drop_tags and count > 2:
+                    text = " ".join(nt.TAG.sub(lambda m: m.group(2), user).split())
+                elif self.first_only:
+                    text = "<1><%s>%s</1>" % (target, nt.TAG.search(user).group(2))
+                else:
+                    text = nt.TAG.sub(lambda m: "<%s><%s>%s</%s>" % (m.group(1), target, m.group(2), m.group(1)), user)
+                    if self.one_line:
+                        text = text.replace("\n", " ")
             else:
-                text = nt.TAG.sub(lambda m: "<%s><%s>%s</%s>" % (m.group(1), target, m.group(2), m.group(1)), user)
-                if self.one_line:
-                    text = text.replace("\n", " ")
-        else:
-            text = "<%s>%s" % (target, user)
-        body = {"choices": [{"message": {"content": text}, "finish_reason": finish}],
-                "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
-        return 200, {}, json.dumps(body)
+                text = "<%s>%s" % (target, user)
+            body = {"choices": [{"message": {"content": text}, "finish_reason": finish}],
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5}}
+            return 200, {}, json.dumps(body)
+        finally:
+            with self.lock:
+                self.inflight -= 1
 
 
 def make(api, src="en", dst="de", **kw):
@@ -43,6 +60,11 @@ def make(api, src="en", dst="de", **kw):
     translator = nt.NvidiaTranslator(src, dst, post=api, sleep=lambda s: (sleeps.append(s), clock.update(t=clock["t"] + s)),
                                      clock=lambda: clock["t"], **kw)
     return translator, sleeps
+
+
+def make_fast(api, **kw):
+    kw.setdefault("api_key", "test-key")
+    return nt.NvidiaTranslator("en", "de", post=api, sleep=lambda s: None, rpm=6000, **kw)
 
 
 class RouteTests(unittest.TestCase):
@@ -153,6 +175,47 @@ class TranslatorTests(unittest.TestCase):
             nt.NvidiaTranslator("en", "de", api_key=None, post=FakeApi())("Hello")
 
 
+class ParallelTests(unittest.TestCase):
+    PAGES = [["Header text", "Body one", "Shared line"], ["Header text", "Body two", "Shared line"],
+             ["Header text", "Body three"], ["Body four"], ["Body five"]]
+
+    def test_one_request_per_page_in_parallel_without_duplicates(self):
+        api = FakeApi(delay=0.1)
+        translator = make_fast(api, workers=4)
+        progress = []
+        translator.prepare_pages(self.PAGES, progress=lambda done, total: progress.append((done, total)))
+        self.assertEqual(len(api.calls), 5)
+        self.assertGreater(api.max_inflight, 1)
+        self.assertLessEqual(api.max_inflight, 4)
+        self.assertEqual(sum(user.count("Header text") for _, user in api.calls), 1)
+        self.assertEqual(sum(user.count("Shared line") for _, user in api.calls), 1)
+        self.assertEqual(progress[-1], (5, 5))
+        for page in self.PAGES:
+            for text in page:
+                self.assertEqual(translator(text), "<de>" + text)
+        self.assertEqual(len(api.calls), 5)
+
+    def test_single_worker_runs_sequentially(self):
+        api = FakeApi(delay=0.02)
+        translator = make_fast(api, workers=1)
+        translator.prepare_pages(self.PAGES)
+        self.assertEqual(api.max_inflight, 1)
+
+    def test_failure_in_one_page_raises(self):
+        api = FakeApi(fail_when="Body three")
+        translator = make_fast(api, workers=3, retries=0)
+        with self.assertRaises(nt.TranslationError):
+            translator.prepare_pages(self.PAGES)
+
+    def test_request_slots_are_shared_between_threads(self):
+        api = FakeApi()
+        slept = []
+        translator = nt.NvidiaTranslator("en", "de", api_key="k", post=api, sleep=slept.append,
+                                         clock=lambda: 0.0, rpm=30, workers=4)
+        translator.prepare_pages([["A page one"], ["B page two"], ["C page three"]])
+        self.assertEqual(sorted(round(s) for s in slept), [2, 4])
+
+
 class DocumentTests(unittest.TestCase):
     def test_translate_document_prepares_each_page_once(self):
         class Layout:
@@ -165,10 +228,13 @@ class DocumentTests(unittest.TestCase):
             def translate_pdf(src, dst, translate):
                 return [translate("Page one text"), translate("Page two text")]
         api = FakeApi()
-        translator, _ = make(api)
-        result = nt.translate_document("a.pdf", "b.pdf", translator, layout=Layout)
+        translator = make_fast(api)
+        done = []
+        result = nt.translate_document("a.pdf", "b.pdf", translator, layout=Layout,
+                                       progress=lambda d, t: done.append((d, t)))
         self.assertEqual(result, ["<de>Page one text", "<de>Page two text"])
         self.assertEqual(len(api.calls), 2)
+        self.assertEqual(done[-1], (2, 2))
 
 
 if __name__ == "__main__":

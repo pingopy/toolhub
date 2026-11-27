@@ -7,27 +7,30 @@
 ## Como funciona
 
 - Um lote por página: os blocos de uma página vão em uma só chamada, cada um dentro de uma tag numerada, como `<1>texto</1>`. Se a resposta perder alguma tag ou for cortada (`finish_reason = length`), o lote é dividido ao meio até funcionar.
+- Páginas em paralelo: `prepare_pages` envia uma chamada por página, com 4 chamadas simultâneas por padrão (`workers`). Um limitador de ritmo compartilhado entre as chamadas respeita o limite por minuto (30 por padrão, em fatias de 2 s). Texto repetido em várias páginas, como cabeçalho e rodapé, é enviado só na primeira. Se uma página falhar, as demais são canceladas e o erro é propagado. `translate_document` aceita `progress(feitas, total)` para a interface.
 - Pares sem inglês passam pelo inglês: origem → en → destino. O par vai na mensagem de sistema, por exemplo `pt-br-en`.
 - Textos sem letras (números, códigos) não são enviados, e textos repetidos são traduzidos uma vez.
-- Repetição com espera para 429 e 5xx, respeitando `Retry-After`; chamadas espaçadas (30 por minuto por padrão).
+- Repetição com espera para 429 e 5xx, respeitando `Retry-After`.
 - Limites: 2.000 caracteres por chamada, 40 blocos por chamada e 150.000 caracteres por documento.
 - `max_tokens` limita só a saída (padrão da API: 512; máximo: 4096). O módulo usa até 4096; entrada e saída juntas precisam caber no contexto de 8K tokens.
 - Os tokens usados (`usage`) ficam em `prompt_tokens` e `completion_tokens` do tradutor.
 
-## Resultado do teste em tempo real
+## Resultados do teste em tempo real
 
-Com 3 blocos curtos ("Hello, world", "Second block", "Third block"), o modelo devolveu todos os blocos só no formato de tags `<n>`: `<1>Olá, mundo</1> <2>Segundo bloco</2> <3>Terceiro bloco</3>`. Com marcadores `[[n]]`, linhas simples e numeração `n.`, devolveu apenas o primeiro bloco. Por isso o lote usa tags. A resposta pode vir em uma linha só, e o parser aceita isso.
+Formato do lote: com 3 blocos curtos, o modelo devolveu todos os blocos só no formato de tags `<n>`. Com marcadores `[[n]]`, linhas simples e numeração `n.`, devolveu apenas o primeiro bloco.
 
-Ainda não foi testado com páginas reais (dezenas de blocos), textos com `<`, `>` ou `&`, e pares sem inglês.
+PDF de 5 páginas (`sample-custom-5p-cubbbix.pdf`, en → pt-br), em sequência: 5 requisições, nenhuma cortada, 933 tokens de entrada e 1.067 de saída, 2.085 caracteres. Tempo total de 74,2 s, dos quais 71,2 s de espera da NVIDIA. Cada chamada levou de 12,9 s a 18,0 s (6 blocos: cerca de 13 s; 23 blocos: 18 s), ou seja, a latência fixa por chamada domina o tempo. Por isso as páginas vão em paralelo.
+
+Ainda não foi testado com páginas reais maiores (dezenas de blocos), textos com `<`, `>` ou `&`, pares sem inglês, e o ganho de tempo do paralelo.
 
 ## Teste manual
 
 ```powershell
 $env:NVIDIA_API_KEY = "sua-chave"
-python -c "from toolhub.nvidia_translate import NvidiaTranslator as T; t=T('en','pt-br'); t.prepare(['Hello world','Second block','Third block']); print([t(x) for x in ['Hello world','Second block','Third block']], t.requests, t.truncated, t.prompt_tokens, t.completion_tokens)"
+python teste_traducao.py caminho\do\arquivo.pdf saida-pt.pdf en pt-br
 ```
 
-Com o lote funcionando, `requests` deve ser 1 e as três traduções devem estar corretas.
+O script de teste não faz parte do repositório. Ele deve imprimir tempo total, requisições, tokens e ajustes.
 
 ## Testes automáticos
 
