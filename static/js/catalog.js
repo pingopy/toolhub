@@ -1,5 +1,5 @@
 import { CATEGORIES, INPUTS, TOOLS } from './tools.js';
-import { openTool } from './dialog.js';
+import { openTool, betaBadge } from './dialog.js';
 import { $, el, icon, norm, refreshIcons } from './utils.js';
 
 const state = { cat: 'all', input: 'any', q: '' };
@@ -27,7 +27,7 @@ function renderChips() {
 
 function toolCard(tool) {
   return el('button', { type: 'button', class: 'card', onclick: () => tool.open ? tool.open() : openTool(tool) },
-    el('span', { class: 'card-icon' }, icon(tool.icon)), el('h3', { text: tool.title }), el('p', { text: tool.desc }),
+    el('span', { class: 'card-icon' }, icon(tool.icon)), el('h3', {}, tool.title, tool.beta && betaBadge()), el('p', { text: tool.desc }),
     el('span', { class: 'card-meta' }, el('span', { class: 'tag', text: INPUTS.find((i) => i.id === tool.input)?.label || tool.input }), el('span', { class: 'tag', text: CATEGORIES.find((c) => c.id === tool.category).label })));
 }
 

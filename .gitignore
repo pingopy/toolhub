@@ -2,6 +2,7 @@
 venv/
 env/
 .venv/
+.venv-*/
 
 # Cache Python
 __pycache__/
@@ -20,6 +21,9 @@ downloads/*
 
 # Variaveis de ambiente
 .env
+
+# Saidas de teste local
+saida-*.pdf
 
 # Arquivos do sistema
 .DS_Store
