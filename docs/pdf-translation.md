@@ -4,9 +4,9 @@
 
 - `toolhub/pdf_layout.py`: motor principal. Edita a página original, traduz os blocos de texto e faz o reflow: o que está abaixo de um texto que cresce desce junto (X e tamanho preservados), fundos de linha se esticam, o excesso continua em novas páginas, e cabeçalho e rodapé se repetem com a numeração ajustada.
 - `toolhub/pdf_overlay.py`: troca o texto no lugar, sem reflow. Fornece as funções de fonte e cor usadas pelo motor.
-- `toolhub/pdf_reflow.py`: protótipo antigo, que reconstruía a página do zero e perdia cores e tabelas. Deve ser removido.
+- `toolhub/pdf_fonts.py`: escolhe a fonte pelo idioma de destino e quebra linhas de texto asiático.
 
-Ainda não há rotas, interface ou NVIDIA.
+O cliente da NVIDIA está em `docs/nvidia-translation.md`. A rota, o serviço, a interface e as fontes por idioma estão em `docs/pdf-translate-tool.md`.
 
 ## Regras implementadas
 
@@ -21,13 +21,15 @@ Ainda não há rotas, interface ou NVIDIA.
 - Recursos de imagens que mudam de página ainda não são copiados entre páginas; imagens foram tratadas só no formato simples `q cm Do Q`.
 - Linhas esticadas usam escala vertical, então a espessura da borda varia um pouco.
 - Formas que cruzam o limite da página não são partidas.
-- Só fontes padrão do PDF, e cada bloco usa o estilo da primeira letra.
-- Sem OCR; sem fontes embutidas e sem substituição por família.
+- Cada bloco usa o estilo da primeira letra (negrito, itálico) e a fonte original só é mantida nos idiomas do Latin-1; os outros usam a fonte escolhida em `pdf_fonts.py`.
+- Sem OCR: PDFs digitalizados são recusados com uma mensagem clara.
 
 ## Testes
 
-`python -m unittest discover -s tests -v`. Os testes passaram no ambiente do assistente; ainda não foram executados na máquina do projeto.
+`python -m unittest discover -s tests -v`. Os testes passam na máquina do projeto.
 
 ## Licenças
 
-Verificar pdfminer.six, reportlab e pypdf antes da primeira entrega; a decisão sobre PyMuPDF (AGPL) segue em aberto.
+- `python-dotenv`: BSD-3-Clause (verificado).
+- Ainda a verificar antes da primeira entrega: pdfminer.six, reportlab e pypdf, além das fontes usadas no servidor (DejaVu Sans, Liberation Sans).
+- A decisão sobre PyMuPDF (AGPL) segue em aberto.
