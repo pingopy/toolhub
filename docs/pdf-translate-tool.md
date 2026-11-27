@@ -4,7 +4,7 @@ Fluxo: o front envia o PDF para `POST /pdf/translate` com `file`, `source`, `tar
 
 ## Configuração
 
-- `NVIDIA_API_KEY`: chave da API da NVIDIA, lida do ambiente do servidor. Sem ela, o job termina com "A tradução não está configurada neste servidor.". Nunca commite a chave.
+- `NVIDIA_API_KEY`: chave da API da NVIDIA. Em desenvolvimento, copie `.env.example` para `.env` e preencha; o `app.py` carrega o arquivo com `python-dotenv`. Em produção, defina a variável no ambiente do servidor (o que já estiver no ambiente tem prioridade sobre o `.env`). O `.env` está no `.gitignore`: nunca commite a chave. Sem ela, o job termina com "A tradução não está configurada neste servidor.".
 - Limites em `toolhub/config.py`: `MAX_TRANSLATE_PAGES` (50) e `MAX_TRANSLATE_BYTES` (50 MB).
 
 ## Comportamento

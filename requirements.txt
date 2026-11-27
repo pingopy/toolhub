@@ -6,3 +6,4 @@ Pillow
 qrcode>=8.2,<9
 pdfminer.six
 reportlab
+python-dotenv
