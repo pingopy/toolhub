@@ -1,7 +1,9 @@
 import json
+import os
 import threading
 import time
 import unittest
+from unittest import mock
 
 from toolhub import nvidia_translate as nt
 
@@ -171,8 +173,10 @@ class TranslatorTests(unittest.TestCase):
         limited, _ = make(FakeApi(), max_total_chars=5)
         with self.assertRaises(nt.TranslationLimitError):
             limited.prepare(["Hello world"])
-        with self.assertRaises(nt.TranslationError):
-            nt.NvidiaTranslator("en", "de", api_key=None, post=FakeApi())("Hello")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("NVIDIA_API_KEY", None)
+            with self.assertRaises(nt.TranslationError):
+                nt.NvidiaTranslator("en", "de", api_key=None, post=FakeApi())("Hello")
 
 
 class ParallelTests(unittest.TestCase):
