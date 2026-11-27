@@ -6,7 +6,7 @@
 
 ## Como funciona
 
-- Um lote por página: os blocos de texto de uma página vão numerados como `[[1]] texto` em uma só chamada. Se a resposta perder algum marcador ou for cortada (`finish_reason = length`), o lote é dividido ao meio até funcionar.
+- Um lote por página: os blocos de uma página vão em uma só chamada, cada um dentro de uma tag numerada, como `<1>texto</1>`. Se a resposta perder alguma tag ou for cortada (`finish_reason = length`), o lote é dividido ao meio até funcionar.
 - Pares sem inglês passam pelo inglês: origem → en → destino. O par vai na mensagem de sistema, por exemplo `pt-br-en`.
 - Textos sem letras (números, códigos) não são enviados, e textos repetidos são traduzidos uma vez.
 - Repetição com espera para 429 e 5xx, respeitando `Retry-After`; chamadas espaçadas (30 por minuto por padrão).
@@ -14,14 +14,20 @@
 - `max_tokens` limita só a saída (padrão da API: 512; máximo: 4096). O módulo usa até 4096; entrada e saída juntas precisam caber no contexto de 8K tokens.
 - Os tokens usados (`usage`) ficam em `prompt_tokens` e `completion_tokens` do tradutor.
 
-## Teste em tempo real
+## Resultado do teste em tempo real
+
+Com 3 blocos curtos ("Hello, world", "Second block", "Third block"), o modelo devolveu todos os blocos só no formato de tags `<n>`: `<1>Olá, mundo</1> <2>Segundo bloco</2> <3>Terceiro bloco</3>`. Com marcadores `[[n]]`, linhas simples e numeração `n.`, devolveu apenas o primeiro bloco. Por isso o lote usa tags. A resposta pode vir em uma linha só, e o parser aceita isso.
+
+Ainda não foi testado com páginas reais (dezenas de blocos), textos com `<`, `>` ou `&`, e pares sem inglês.
+
+## Teste manual
 
 ```powershell
 $env:NVIDIA_API_KEY = "sua-chave"
 python -c "from toolhub.nvidia_translate import NvidiaTranslator as T; t=T('en','pt-br'); t.prepare(['Hello world','Second block','Third block']); print([t(x) for x in ['Hello world','Second block','Third block']], t.requests, t.truncated, t.prompt_tokens, t.completion_tokens)"
 ```
 
-Com o formato em lote funcionando, `requests` deve ser 1 e as três traduções devem estar corretas. Se `requests` for maior, o modelo não preservou os marcadores `[[n]]` e o formato precisa de ajuste.
+Com o lote funcionando, `requests` deve ser 1 e as três traduções devem estar corretas.
 
 ## Testes automáticos
 

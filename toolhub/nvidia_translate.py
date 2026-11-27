@@ -3,6 +3,8 @@
 Endpoint compativel com OpenAI: POST https://integrate.api.nvidia.com/v1/chat/completions.
 O par de idiomas vai na mensagem de sistema (ex.: "en-de"); a mensagem do usuario e o texto.
 Pares sem ingles passam pelo ingles (origem->en->destino). A chave vem de NVIDIA_API_KEY.
+Em lote, cada bloco vai numa tag <n>texto</n>: no teste em tempo real foi o unico formato em que
+o modelo devolveu todos os blocos (marcadores [[n]], linhas simples e "n." devolveram so o primeiro).
 Usa a API gratuita da NVIDIA (teste/prototipagem): sujeita a limite de requisicoes e aos termos dela.
 """
 import json
@@ -25,7 +27,7 @@ LANGUAGES = {
     "sl": "Slovenian", "bg": "Bulgarian", "uk": "Ukrainian", "hr": "Croatian", "ar": "Arabic",
     "vi": "Vietnamese", "tr": "Turkish", "id": "Indonesian", "th": "Thai",
 }
-MARKER = re.compile(r"\[\[(\d+)\]\]")
+TAG = re.compile(r"<(\d+)>(.*?)</\1>", re.S)
 
 
 class TranslationError(Exception):
@@ -63,13 +65,17 @@ def _urllib_post(url, headers, payload):
         return 0, {}, str(error)
 
 
+def build_batch(items):
+    return "\n".join("<%d>%s</%d>" % (i + 1, t, i + 1) for i, t in enumerate(items))
+
+
 def parse_batch(output, count):
-    parts = MARKER.split(output)
-    if len(parts) != 2 * count + 1 or parts[0].strip():
+    matches = list(TAG.finditer(output))
+    if len(matches) != count or [int(m.group(1)) for m in matches] != list(range(1, count + 1)):
         return None
-    if [int(n) for n in parts[1::2]] != list(range(1, count + 1)):
+    if TAG.sub("", output).strip():
         return None
-    texts = [" ".join(t.split()) for t in parts[2::2]]
+    texts = [" ".join(m.group(2).split()) for m in matches]
     return texts if all(texts) else None
 
 
@@ -127,8 +133,7 @@ class NvidiaTranslator:
             if finish == "length":
                 self.truncated += 1
             return [content.strip() or items[0]]
-        user = "\n".join("[[%d]] %s" % (i + 1, t) for i, t in enumerate(items))
-        content, finish = self._chat(a, b, user)
+        content, finish = self._chat(a, b, build_batch(items))
         parsed = None if finish == "length" else parse_batch(content, len(items))
         if parsed is not None:
             return parsed
