@@ -30,6 +30,18 @@ O cliente da NVIDIA está em `docs/nvidia-translation.md`. A rota, o serviço, a
 
 ## Licenças
 
-- `python-dotenv`: BSD-3-Clause (verificado).
-- Ainda a verificar antes da primeira entrega: pdfminer.six, reportlab e pypdf, além das fontes usadas no servidor (DejaVu Sans, Liberation Sans).
-- A decisão sobre PyMuPDF (AGPL) segue em aberto.
+Verificadas em 27/11/2026 nas páginas dos pacotes (PyPI) e dos projetos. Isto é um levantamento técnico, não um parecer jurídico.
+
+| Componente | Licença | Observação |
+| --- | --- | --- |
+| python-dotenv | BSD-3-Clause | Uso livre, inclusive em projeto público. |
+| pdfminer.six | MIT | Uso livre; manter o aviso de copyright ao redistribuir o código. |
+| reportlab | BSD | Versão de código aberto; a versão comercial (ReportLab Plus) não é usada. |
+| pypdf | BSD-3-Clause | Uso livre. |
+| pikepdf | MPL-2.0 | Já estava nas dependências. Permite uso em projeto aberto ou fechado; só exige publicar modificações feitas no próprio pikepdf. |
+| DejaVu Sans | Licença Bitstream Vera (estilo MIT) | Permite usar, copiar e distribuir. Ao distribuir os arquivos de fonte, mantenha o aviso de copyright; a fonte não pode ser vendida isolada. É a fonte recomendada no servidor (`fonts-dejavu-core` no Linux). |
+| Arial (Windows) | Proprietária (Microsoft/Monotype) | O projeto não distribui o arquivo. Só é usada se estiver instalada na máquina e, nesse caso, um subconjunto vai embutido nos PDFs gerados, conforme a permissão de incorporação da própria fonte. Em servidor público, prefira a DejaVu. |
+| Liberation Sans | Não verificada | Está na lista de busca, mas a licença ainda não foi conferida. |
+| Fontes CID asiáticas (ReportLab) | Sem arquivo distribuído | Japonês, chinês e coreano não embutem fonte; o leitor de PDF usa a dele. |
+
+O PyMuPDF (AGPL) não está nas dependências e o código não o usa. A decisão só volta a ser necessária se ele for adotado no futuro.
