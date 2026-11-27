@@ -18,8 +18,16 @@ export function initDialog() {
   dialog.addEventListener('close', () => { busy = false; });
 }
 
+export function betaBadge() {
+  const badge = el('span', { class: 'tag', text: 'BETA', title: 'Ferramenta em teste' });
+  badge.style.cssText = 'margin-left:0.5rem;font-size:0.7rem;font-weight:700;letter-spacing:0.05em;vertical-align:middle';
+  return badge;
+}
+
 export function openTool(tool) {
-  $('#dialog-title').textContent = tool.title;
+  const title = $('#dialog-title');
+  title.textContent = tool.title;
+  if (tool.beta) title.append(betaBadge());
   $('#dialog-desc').textContent = tool.desc;
   const iconHost = $('#dialog-icon');
   iconHost.replaceWith(icon(tool.icon));
@@ -27,6 +35,14 @@ export function openTool(tool) {
   buildToolUI(tool);
   dialog.showModal();
   refreshIcons();
+}
+
+function buildNotice(notice) {
+  const list = el('ul', {}, notice.items.map((text) => el('li', { text })));
+  list.style.cssText = 'margin:0.35rem 0 0;padding-left:1.1rem;display:grid;gap:0.25rem';
+  const box = el('div', { class: 'form-notice', role: 'note' }, el('strong', { text: notice.title }), list);
+  box.style.cssText = 'padding:0.75rem 0.9rem;border:1px solid var(--color-border, rgba(128,128,128,.35));border-radius:0.75rem;font-size:0.875rem;color:var(--color-text-muted)';
+  return box;
 }
 
 function buildToolUI(tool) {
@@ -77,6 +93,8 @@ function buildToolUI(tool) {
     session.rerender();
   };
 
+  if (tool.notice) form.append(buildNotice(tool.notice));
+
   if (tool.input === 'file') {
     form.append(buildDropzone(tool, session, fileListBox, clearFormError, showFormError), fileListBox);
   }
@@ -123,7 +141,9 @@ function buildToolUI(tool) {
 
 function buildDropzone(tool, session, listBox, clearErr, showErr) {
   const input = el('input', { type: 'file', accept: tool.exts.map((e) => `.${e}`).join(','), multiple: tool.multiple });
-  const hint = tool.exts.length > 4 ? 'Vídeos até 2 GB' : `${tool.exts.map((e) => e.toUpperCase()).join(', ')} · até 2 GB`;
+  const limitLabel = tool.limitLabel || '2 GB';
+  const maxBytes = tool.maxBytes || MAX_UPLOAD_BYTES;
+  const hint = tool.exts.length > 4 ? 'Vídeos até 2 GB' : `${tool.exts.map((e) => e.toUpperCase()).join(', ')} · até ${limitLabel}`;
   const zone = el('label', { class: 'dropzone' },
     icon('upload'),
     el('strong', { text: tool.dropLabel }),
@@ -135,8 +155,8 @@ function buildDropzone(tool, session, listBox, clearErr, showErr) {
     const incoming = Array.from(fileList);
     const bad = incoming.find((f) => !tool.exts.includes(ext(f.name)));
     if (bad) { showErr(`“${bad.name}” não é um formato suportado. Use: ${tool.exts.map((e) => e.toUpperCase()).join(', ')}.`); return; }
-    const tooBig = incoming.find((f) => f.size > MAX_UPLOAD_BYTES);
-    if (tooBig) { showErr(`“${tooBig.name}” passa do limite de 2 GB.`); return; }
+    const tooBig = incoming.find((f) => f.size > maxBytes);
+    if (tooBig) { showErr(`“${tooBig.name}” passa do limite de ${limitLabel}.`); return; }
     session.files = tool.multiple ? [...session.files, ...incoming] : incoming.slice(0, 1);
     renderFileList(tool, session, listBox);
     session.onFilesChanged();
