@@ -6,7 +6,9 @@ Pares sem ingles passam pelo ingles (origem->en->destino). A chave vem de NVIDIA
 Em lote, cada bloco vai numa tag <n>texto</n>: no teste em tempo real foi o unico formato em que
 o modelo devolveu todos os blocos (marcadores [[n]], linhas simples e "n." devolveram so o primeiro).
 As paginas sao enviadas em paralelo (padrao: 4 chamadas simultaneas), com um limitador de ritmo
-compartilhado. No teste em tempo real cada chamada levou de 13 a 18 s, quase todo de latencia.
+compartilhado. No teste em tempo real cada chamada levou de 13 a 18 s, quase todo de latencia;
+em outro dia uma chamada minuscula levou 107 s, por isso o tempo limite e configuravel
+(NVIDIA_TIMEOUT_SECONDS, padrao 240 s) assim como as tentativas extras (NVIDIA_RETRIES, padrao 4).
 Usa a API gratuita da NVIDIA (teste/prototipagem): sujeita a limite de requisicoes e aos termos dela.
 """
 import json
@@ -22,6 +24,10 @@ BASE_URL = "https://integrate.api.nvidia.com/v1"
 MODEL = "nvidia/riva-translate-4b-instruct-v2"
 MAX_OUTPUT_TOKENS = 4096
 DEFAULT_WORKERS = 4
+DEFAULT_TIMEOUT_SECONDS = 240.0
+MAX_TIMEOUT_SECONDS = 900.0
+DEFAULT_RETRIES = 4
+MAX_RETRIES = 10
 LANGUAGES = {
     "en": "English", "cs": "Czech", "da": "Danish", "de": "German", "el": "Greek",
     "es-es": "Spanish (Spain)", "es-us": "Spanish (Latin America)", "fi": "Finnish", "fr": "French",
@@ -43,6 +49,29 @@ class TranslationLimitError(TranslationError):
     pass
 
 
+def _env_number(name, cast):
+    """Le um numero do ambiente; devolve None se faltar, for invalido ou negativo."""
+    try:
+        value = cast(os.environ.get(name, "").strip())
+    except ValueError:
+        return None
+    return value if value >= 0 else None
+
+
+def request_timeout():
+    """Segundos que cada chamada espera pela NVIDIA (NVIDIA_TIMEOUT_SECONDS, de 1 a 900)."""
+    value = _env_number("NVIDIA_TIMEOUT_SECONDS", float)
+    if not value:
+        return DEFAULT_TIMEOUT_SECONDS
+    return min(value, MAX_TIMEOUT_SECONDS)
+
+
+def default_retries():
+    """Tentativas extras apos falha (NVIDIA_RETRIES, de 0 a 10)."""
+    value = _env_number("NVIDIA_RETRIES", int)
+    return DEFAULT_RETRIES if value is None else min(value, MAX_RETRIES)
+
+
 def normalize(code):
     code = code.strip().lower().replace("_", "-")
     if code not in LANGUAGES:
@@ -62,11 +91,11 @@ def route(src, dst):
 def _urllib_post(url, headers, payload):
     request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=request_timeout()) as response:
             return response.status, dict(response.headers), response.read().decode("utf-8")
     except urllib.error.HTTPError as error:
         return error.code, dict(error.headers), error.read().decode("utf-8", "replace")
-    except urllib.error.URLError as error:
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
         return 0, {}, str(error)
 
 
@@ -86,14 +115,15 @@ def parse_batch(output, count):
 
 class NvidiaTranslator:
     def __init__(self, src, dst, api_key=None, *, post=_urllib_post, sleep=time.sleep, clock=time.monotonic,
-                 rpm=30, max_chars_request=2000, max_items_request=40, max_total_chars=150000, retries=4,
+                 rpm=30, max_chars_request=2000, max_items_request=40, max_total_chars=150000, retries=None,
                  workers=DEFAULT_WORKERS):
         self.hops = route(src, dst)
         self.api_key = api_key
         self.post, self.sleep, self.clock = post, sleep, clock
         self.interval = 60.0 / rpm
         self.max_chars, self.max_items = max_chars_request, max_items_request
-        self.max_total, self.retries, self.workers = max_total_chars, retries, max(1, workers)
+        self.max_total, self.workers = max_total_chars, max(1, workers)
+        self.retries = default_retries() if retries is None else retries
         self.cache, self._lock, self._next_slot = {}, threading.Lock(), 0.0
         self.requests = self.chars = self.truncated = 0
         self.prompt_tokens = self.completion_tokens = 0
@@ -200,6 +230,7 @@ class NvidiaTranslator:
                    "messages": [{"role": "system", "content": "%s-%s" % (a, b)},
                                 {"role": "user", "content": user}]}
         headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json", "Accept": "application/json"}
+        status = None
         for attempt in range(self.retries + 1):
             self._wait_turn()
             status, response_headers, body = self.post(BASE_URL + "/chat/completions", headers, payload)
@@ -221,8 +252,10 @@ class NvidiaTranslator:
                 retry_after = response_headers.get("Retry-After") or response_headers.get("retry-after")
                 self.sleep(float(retry_after) if retry_after and retry_after.isdigit() else min(2 ** attempt * 2, 30))
                 continue
-            raise TranslationError("falha na NVIDIA (status %s)" % status)
-        raise TranslationError("falha na NVIDIA")
+            break
+        if status == 0:
+            raise TranslationError("sem resposta da NVIDIA: tempo esgotado ou falha de conexao")
+        raise TranslationError("falha na NVIDIA (status %s)" % status)
 
 
 def translate_document(src, dst, translator, layout=None, progress=None):
